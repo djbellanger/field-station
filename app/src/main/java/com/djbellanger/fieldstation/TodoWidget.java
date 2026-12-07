@@ -25,9 +25,8 @@ public class TodoWidget extends AppWidgetProvider {
     }
 
     static void draw(Context c, AppWidgetManager m, int[] ids) {
-        String header;
-        if (Notes.tree(c) == null) header = "PICK FOLDER IN APP";
-        else header = "TO DO  ·  " + Notes.openItems(c).size() + " open";
+        // The count is filled in by TodoService from the same read as the rows
+        String header = Notes.tree(c) == null ? "PICK FOLDER IN APP" : "TO DO";
         WidgetStyle st = WidgetStyle.get(c);
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_todo);

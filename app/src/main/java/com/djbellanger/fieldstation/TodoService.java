@@ -1,5 +1,6 @@
 package com.djbellanger.fieldstation;
 
+import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
@@ -12,21 +13,29 @@ import java.util.List;
 public class TodoService extends RemoteViewsService {
     @Override
     public RemoteViewsFactory onGetViewFactory(Intent intent) {
-        return new Factory(getApplicationContext());
+        return new Factory(getApplicationContext(),
+                intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID));
     }
 
     static final class Factory implements RemoteViewsFactory {
         final Context c;
+        final int widgetId;
         List<Notes.Item> items = new ArrayList<>();
         WidgetStyle st;
 
-        Factory(Context c) { this.c = c; }
+        Factory(Context c, int widgetId) { this.c = c; this.widgetId = widgetId; }
 
         @Override public void onCreate() {}
 
         @Override public void onDataSetChanged() {
             items = Notes.tree(c) == null ? new ArrayList<>() : Notes.openItems(c);
             st = WidgetStyle.get(c);
+            // Header count comes from the same read as the rows, so the two always agree
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && Notes.tree(c) != null) {
+                RemoteViews h = new RemoteViews(c.getPackageName(), R.layout.widget_todo);
+                h.setTextViewText(R.id.todo_header, "TO DO  ·  " + items.size() + " open");
+                AppWidgetManager.getInstance(c).partiallyUpdateAppWidget(widgetId, h);
+            }
         }
 
         @Override public void onDestroy() { items.clear(); }
