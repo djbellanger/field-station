@@ -192,29 +192,79 @@ public final class Notes {
         return null;
     }
 
-    /** Open items: notes with no "Done:" line, and for problem notes an empty "Fix done:". */
-    static String[] openSummary(Context c) {
+    /** One open note for the widgets: file name, title, and a short second line. */
+    static final class Item {
+        final String file, title, sub;
+        Item(String file, String title, String sub) { this.file = file; this.title = title; this.sub = sub; }
+    }
+
+    /** Open items, newest first: no "Done:" line, and for problem notes an empty "Fix done:". */
+    static List<Item> openItems(Context c) {
+        List<Item> out = new ArrayList<>();
         JSONArray all = list(c);
-        int open = 0;
-        String latest = "";
         for (int i = 0; i < all.length(); i++) {
-            String text = all.optJSONObject(i).optString("text", "");
+            JSONObject o = all.optJSONObject(i);
+            String text = o.optString("text", "");
             int fields = 0;
-            boolean fixed = false;
-            boolean done = false;
-            String title = "";
+            boolean fixed = false, done = false;
+            String title = "", where = "", noticed = "";
             String[] lines = text.split("\n");
             if (lines.length > 0) title = lines[0].replaceFirst("^#\\s*", "").trim();
             for (String l : lines) {
                 if (l.matches("^(Who|What|Started|Where|Why|Fix idea|Fix done|Tags):.*")) fields++;
                 if (l.startsWith("Fix done:") && l.substring(9).trim().length() > 0) fixed = true;
                 if (l.startsWith("Done:") && l.substring(5).trim().length() > 0) done = true;
+                if (l.startsWith("Where:")) where = l.substring(6).trim();
+                if (l.startsWith("Noticed:")) noticed = l.substring(8).trim();
             }
-            if (!done && !(fields >= 3 && fixed)) {
-                if (open == 0) latest = title;
-                open++;
-            }
+            if (done || (fields >= 3 && fixed)) continue;
+            String sub = where.isEmpty() ? noticed : where + "  ·  " + noticed;
+            out.add(new Item(o.optString("name"), title.isEmpty() ? o.optString("name") : title, sub));
         }
-        return new String[]{String.valueOf(open), latest};
+        return out;
+    }
+
+    static String[] openSummary(Context c) {
+        List<Item> items = openItems(c);
+        return new String[]{String.valueOf(items.size()), items.isEmpty() ? "" : items.get(0).title};
+    }
+
+    /** Checks a note off by adding a "Done:" line under "Noticed:" (same as the app does). */
+    static boolean markDone(Context c, String name) {
+        Uri t = tree(c);
+        if (t == null || name == null || name.contains("/")) return false;
+        try {
+            String root = DocumentsContract.getTreeDocumentId(t);
+            String text = null;
+            for (Child k : children(c, t, root)) {
+                if (!k.dir && name.equals(k.name)) {
+                    text = readText(c.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(t, k.id));
+                    break;
+                }
+            }
+            if (text == null) return false;
+            String[] lines = text.split("\n", -1);
+            for (String l : lines) if (l.startsWith("Done:") && l.substring(5).trim().length() > 0) return true;
+            String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(new java.util.Date());
+            StringBuilder b = new StringBuilder();
+            boolean added = false;
+            for (int i = 0; i < lines.length; i++) {
+                b.append(lines[i]);
+                if (i < lines.length - 1) b.append('\n');
+                if (!added && lines[i].startsWith("Noticed:")) {
+                    if (i == lines.length - 1) b.append('\n');
+                    b.append("Done: ").append(stamp).append('\n');
+                    added = true;
+                }
+            }
+            String out = b.toString();
+            if (!added) {
+                int nl = out.indexOf('\n');
+                out = nl < 0 ? out + "\nDone: " + stamp + "\n" : out.substring(0, nl + 1) + "Done: " + stamp + "\n" + out.substring(nl + 1);
+            }
+            return write(c, null, name, "application/octet-stream", out.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return false;
+        }
     }
 }
