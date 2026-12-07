@@ -28,7 +28,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="OPEN PROBLEMS"
+            android:text="STILL OPEN"
             android:textColor="@color/fs_green"
             android:textSize="13sp"
             android:textStyle="bold"

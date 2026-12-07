@@ -145,6 +145,30 @@ public final class Notes {
         }
     }
 
+    /** Deletes a file in the folder (or a subfolder). Missing files count as deleted. */
+    static boolean delete(Context c, String sub, String name) {
+        Uri t = tree(c);
+        if (t == null || name == null || name.contains("/")) return false;
+        try {
+            String parent = DocumentsContract.getTreeDocumentId(t);
+            if (sub != null) {
+                String found = null;
+                for (Child d : children(c, t, parent)) if (d.dir && sub.equals(d.name)) found = d.id;
+                if (found == null) return true;
+                parent = found;
+            }
+            for (Child k : children(c, t, parent)) {
+                if (!k.dir && name.equals(k.name)) {
+                    return DocumentsContract.deleteDocument(c.getContentResolver(),
+                            DocumentsContract.buildDocumentUriUsingTree(t, k.id));
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static byte[] readPhoto(Context c, String name) {
         Uri t = tree(c);
         if (t == null) return null;
@@ -168,7 +192,7 @@ public final class Notes {
         return null;
     }
 
-    /** Open problems: notes with at least three template fields and an empty "Fix done:". */
+    /** Open items: notes with no "Done:" line, and for problem notes an empty "Fix done:". */
     static String[] openSummary(Context c) {
         JSONArray all = list(c);
         int open = 0;
@@ -177,14 +201,16 @@ public final class Notes {
             String text = all.optJSONObject(i).optString("text", "");
             int fields = 0;
             boolean fixed = false;
+            boolean done = false;
             String title = "";
             String[] lines = text.split("\n");
             if (lines.length > 0) title = lines[0].replaceFirst("^#\\s*", "").trim();
             for (String l : lines) {
                 if (l.matches("^(Who|What|Started|Where|Why|Fix idea|Fix done|Tags):.*")) fields++;
                 if (l.startsWith("Fix done:") && l.substring(9).trim().length() > 0) fixed = true;
+                if (l.startsWith("Done:") && l.substring(5).trim().length() > 0) done = true;
             }
-            if (fields >= 3 && !fixed) {
+            if (!done && !(fields >= 3 && fixed)) {
                 if (open == 0) latest = title;
                 open++;
             }

@@ -7,7 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
-/** Home screen counter of open problems, with the newest one's title. */
+/** Home screen counter of open items, with the newest one's title. */
 public class ProblemsWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
@@ -30,7 +30,7 @@ public class ProblemsWidget extends AppWidgetProvider {
         } else {
             String[] s = Notes.openSummary(c);
             count = s[0];
-            line = s[1].isEmpty() ? "No open problems. Nice." : "Newest: " + s[1];
+            line = s[1].isEmpty() ? "All clear. Nothing open." : "Newest: " + s[1];
         }
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_problems);
