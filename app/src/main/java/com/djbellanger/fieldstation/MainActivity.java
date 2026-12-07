@@ -1,0 +1,218 @@
+package com.djbellanger.fieldstation;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/** Hosts the Field Station screens (assets/index.html) and gives them the FieldNotes folder, voice and camera. */
+public class MainActivity extends Activity {
+    static final int REQ_FOLDER = 1, REQ_VOICE = 2, REQ_FILE = 3;
+
+    WebView web;
+    ValueCallback<Uri[]> fileCallback;
+    boolean pageReady;
+    String pendingOpen;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(5, 11, 6));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "FS");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                if (pendingOpen != null) {
+                    js("window.nativeOpen && nativeOpen(" + JSONObject.quote(pendingOpen) + ")");
+                    pendingOpen = null;
+                }
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                openPhotoChooser();
+                return true;
+            }
+        });
+        setContentView(web);
+        pendingOpen = getIntent().getStringExtra("open");
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String open = intent.getStringExtra("open");
+        if (open == null) return;
+        if (pageReady) js("window.nativeOpen && nativeOpen(" + JSONObject.quote(open) + ")");
+        else pendingOpen = open;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pageReady) js("window.nativeResume && nativeResume()");
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        web.evaluateJavascript("window.nativeBack ? nativeBack() : false", value -> {
+            if (!"true".equals(value)) MainActivity.super.onBackPressed();
+        });
+    }
+
+    void js(String code) {
+        runOnUiThread(() -> web.evaluateJavascript(code, null));
+    }
+
+    void openPhotoChooser() {
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        File f = PhotoProvider.file(this);
+        if (f.exists()) f.delete();
+        camera.putExtra(MediaStore.EXTRA_OUTPUT, PhotoProvider.uri());
+        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+        gallery.setType("image/*");
+        gallery.addCategory(Intent.CATEGORY_OPENABLE);
+
+        Intent chooser = Intent.createChooser(gallery, "Add a photo");
+        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+        try {
+            startActivityForResult(chooser, REQ_FILE);
+        } catch (ActivityNotFoundException e) {
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req == REQ_FOLDER) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    Notes.setTree(this, tree);
+                    ProblemsWidget.refresh(this);
+                } catch (SecurityException e) {
+                    Toast.makeText(this, "Couldn't get access to that folder", Toast.LENGTH_LONG).show();
+                }
+            }
+            js("window.onFolder && onFolder()");
+        } else if (req == REQ_VOICE) {
+            String text = "";
+            if (result == RESULT_OK && data != null) {
+                ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (r != null && !r.isEmpty()) text = r.get(0);
+            }
+            js("window.onVoice && onVoice(" + JSONObject.quote(text) + ")");
+        } else if (req == REQ_FILE && fileCallback != null) {
+            Uri[] picked = null;
+            if (result == RESULT_OK) {
+                if (data != null && data.getData() != null) {
+                    picked = new Uri[]{data.getData()};
+                } else {
+                    File f = PhotoProvider.file(this);
+                    if (f.exists() && f.length() > 0) picked = new Uri[]{PhotoProvider.uri()};
+                }
+            }
+            fileCallback.onReceiveValue(picked);
+            fileCallback = null;
+        }
+    }
+
+    /** What the page can call as window.FS. */
+    class Bridge {
+        @JavascriptInterface public boolean isApp() { return true; }
+
+        @JavascriptInterface public String folder() { return Notes.folderName(MainActivity.this); }
+
+        @JavascriptInterface public void pickFolder() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                try {
+                    startActivityForResult(i, REQ_FOLDER);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No folder picker on this phone", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }
+
+        @JavascriptInterface public boolean writeNote(String name, String text) {
+            boolean ok = Notes.write(MainActivity.this, null, name, "application/octet-stream",
+                    text.getBytes(StandardCharsets.UTF_8));
+            if (ok) ProblemsWidget.refresh(MainActivity.this);
+            return ok;
+        }
+
+        @JavascriptInterface public boolean writePhoto(String name, String base64) {
+            try {
+                return Notes.write(MainActivity.this, "photos", name, "image/jpeg", Base64.decode(base64, Base64.DEFAULT));
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public String readPhoto(String name) {
+            byte[] b = Notes.readPhoto(MainActivity.this, name);
+            return b == null ? "" : "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP);
+        }
+
+        @JavascriptInterface public void startVoice() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your note");
+                try {
+                    startActivityForResult(i, REQ_VOICE);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No voice typing app found", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface public void toast(String msg) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
+        }
+    }
+}

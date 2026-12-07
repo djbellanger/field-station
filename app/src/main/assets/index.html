@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Station</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&family=Orbitron:wght@600&family=Black+Ops+One&family=Oswald:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: field gear, terse and calm, built for a thumb in a parking lot
+   IDEA: the Pi's Pip-Boy screen, carried in your pocket
+   PICTURE: the capture card itself, a glowing terminal panel
+   COLOUR and TYPE: ten selectable themes (default Wasteland phosphor green), each with dark and light; VT323 + IBM Plex Mono by default
+   LAYOUT: one column, tab bar at the bottom like a handheld, big targets */
+:root{color-scheme:dark;--bg:#050b06;--panel:#0b1a0e;--line:#1d4a2a;--ink:#7dffaa;--dim:#3d9a60;--amber:#ffc24a;--red:#ff6a55;--glow:0 0 12px #50ff8c33;--head:VT323,monospace;--body:"IBM Plex Mono",ui-monospace,monospace;--on:#000}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:clip;padding-bottom:84px}
+body.scan{background-image:repeating-linear-gradient(0deg,#0000 0 3px,#00000040 3px 4px)}
+h1,h2,.big{font-family:var(--head);font-weight:400;line-height:1.05;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;border:2px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hd{font-family:var(--head)}
+.wrap{max-width:720px;margin:0 auto;padding:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 16px 6px;max-width:720px;margin:0 auto}
+header h1{font-size:40px;text-shadow:var(--glow)}
+#status{font-size:13px;color:var(--dim);text-align:right}
+</style>
+<header><h1>FIELD STATION</h1><div id="status">starting up</div></header>
+
+<style>
+.view{display:none}.view.show{display:block}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--glow)}
+.modes{display:flex;gap:8px;margin-bottom:12px}.modes button{flex:1}
+.prompt{font-family:var(--head);font-size:34px;line-height:1.05;margin:4px 0 10px;text-wrap:balance}
+.dots{display:flex;gap:6px;margin-bottom:6px}.dots i{width:9px;height:9px;border-radius:50%;background:var(--line)}.dots i.done{background:var(--dim)}.dots i.cur{background:var(--ink);box-shadow:var(--glow)}
+.stepno{font-size:13px;color:var(--dim)}
+textarea{width:100%;min-height:140px;background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:12px;font-size:17px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row button{flex:1 1 30%}
+.mic.live{background:var(--red);border-color:var(--red);color:var(--bg)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:84px;height:56px;object-fit:cover;border-radius:6px;border:2px solid var(--line)}
+.hint{font-size:13px;color:var(--dim);margin:8px 0 0}
+.save{background:var(--amber);color:var(--bg);border-color:var(--amber);font-weight:600}
+.photo-btn{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.photo-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+</style>
+<main class="wrap">
+<section class="view" id="v-capture">
+  <div class="card" id="nofolder" style="display:none;margin-bottom:14px;border-color:var(--amber)">
+    <div class="prompt" style="color:var(--amber)">Point me at FieldNotes</div>
+    <p style="margin:0 0 12px">Pick the FieldNotes folder Syncthing keeps in sync with the Pi. Notes you save here land straight in it, and the Pi's notes show up here.</p>
+    <button class="save" data-pick="1" style="width:100%">Pick FieldNotes folder</button>
+  </div>
+  <div class="modes"><button id="m-problem" class="on">Problem note</button><button id="m-quick">Quick note</button></div>
+  <div class="card">
+    <div class="dots" id="dots"></div>
+    <div class="stepno" id="stepno"></div>
+    <div class="prompt" id="prompt">What's the problem?</div>
+    <textarea id="txt" placeholder="Type, or tap TALK"></textarea>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="row">
+      <button id="b-back">&lt; Back</button>
+      <button id="b-mic" class="mic">Talk</button>
+      <label class="photo-btn" style="flex:1 1 30%"><button tabindex="-1" style="width:100%;pointer-events:none">Photo</button><input type="file" accept="image/*" capture="environment" id="f-photo" aria-label="Add photo"></label>
+    </div>
+    <div class="row">
+      <button id="b-cancel">Discard</button>
+      <button id="b-next">Next &gt;</button>
+      <button id="b-save" class="save">Save</button>
+    </div>
+    <p class="hint" id="hint">Skip any prompt you don't need. Save works at any step.</p>
+  </div>
+</section>
+
+<style>
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tools input[type=search]{flex:1 1 200px;min-height:44px;background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;font-size:16px}
+.filters{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}.filters button{flex:none;min-height:38px;font-size:14px}
+.note{display:block;width:100%;text-align:left;margin-bottom:8px;padding:12px 14px}
+.note b{display:block;font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:13px;color:var(--dim);display:flex;gap:10px;flex-wrap:wrap;margin-top:2px}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.open{color:var(--amber);border-color:var(--amber)}.fixed{color:var(--ink)}
+.empty{color:var(--dim);text-align:center;padding:30px 10px}
+.load{position:relative;overflow:hidden}.load input{position:absolute;inset:0;opacity:0;cursor:pointer}
+</style>
+<section class="view" id="v-notes">
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search notes, places, tags" aria-label="Search notes">
+    <button id="b-refresh">Refresh</button>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="list"></div>
+</section>
+
+<style>
+.detail h2{font-size:34px;margin-bottom:6px;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:6px 10px;margin:12px 0}
+.kv dt{color:var(--dim)}.kv dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.detail img{width:100%;border-radius:10px;border:2px solid var(--line);margin-top:8px}
+pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padding:12px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<section class="view" id="v-detail"><div class="card detail" id="detail"></div></section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.stat{background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:10px}
+.stat .big{font-size:clamp(38px,10vw,56px)}.stat span{font-size:13px;color:var(--dim)}
+.stat.am .big{color:var(--amber)}
+.block{margin:18px 0}.block h2{font-size:28px;margin-bottom:8px}
+.bar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 2.5em;gap:8px;align-items:center;font-size:14px;margin:5px 0}
+.bar .t{height:14px;background:var(--line);border-radius:4px;overflow:hidden}.bar .t i{display:block;height:100%;background:var(--ink)}
+.bar .n{text-align:right;white-space:nowrap}.bar .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.weeks{display:flex;align-items:flex-end;gap:6px;height:120px;border-bottom:2px solid var(--line)}
+.weeks div{flex:1;background:var(--dim);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.weeks div span{position:absolute;top:-18px;left:0;right:0;text-align:center;font-size:12px;color:var(--ink)}
+.wl{display:flex;gap:6px;font-size:11px;color:var(--dim)}.wl span{flex:1;text-align:center}
+</style>
+<section class="view" id="v-insights">
+  <div class="stats" id="stats"></div>
+  <div id="insight-body"></div>
+</section>
+
+<style>
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.th{border-radius:12px;padding:12px;text-align:left;min-height:96px;border:3px solid transparent;display:flex;flex-direction:column;justify-content:space-between;gap:8px}
+.th.sel{outline:3px solid var(--ink);outline-offset:2px}
+.th b{font-size:15px;line-height:1.1}.th small{font-size:12px;opacity:.85}
+.sw{display:flex;gap:5px}.sw i{width:14px;height:14px;border-radius:50%}
+.outl{display:flex;gap:8px;flex-wrap:wrap}.outl button{width:56px;padding:6px}.outl button i{display:block;height:22px;border-radius:5px}
+.outl button.on{outline:3px solid var(--ink);outline-offset:2px;background:var(--panel);color:var(--ink)}
+.toggle{display:flex;align-items:center;gap:12px;margin:16px 0}
+</style>
+<section class="view" id="v-style">
+  <div class="block" style="margin-top:0"><h2>Theme</h2><div class="themes" id="themes"></div></div>
+  <div class="toggle"><button id="b-dark" style="flex:1"></button><button id="b-reset" style="flex:1">Reset to Wasteland</button></div>
+  <div class="block"><h2>Outline colour</h2><div class="outl" id="outl"></div></div>
+  <p class="hint">Saved in this browser. The Pi has the same ten themes under THEME on its home screen.</p>
+</section>
+
+<style>
+.steps{padding-left:1.2em}.steps li{margin:10px 0}
+.steps b{color:var(--amber);font-weight:600}
+</style>
+<section class="view" id="v-setup">
+  <div class="card">
+    <h2 style="font-size:32px">Notes folder</h2>
+    <p>Reading and saving in: <b id="foldername" style="color:var(--amber)">not picked yet</b></p>
+    <button data-pick="1" style="width:100%">Pick a different folder</button>
+    <ol class="steps">
+      <li><b>Pi to phone</b>: Syncthing copies every note the Pi saves into FieldNotes. Open this app or tap Refresh and they're here.</li>
+      <li><b>Phone to Pi</b>: notes you save here go straight into FieldNotes, photos into FieldNotes/photos. Syncthing carries them to the Pi, where they show in the Note Log.</li>
+      <li><b>Widgets</b>: long-press your home screen, tap Widgets, find Field Station. One widget starts a note in a tap, the other counts open problems.</li>
+    </ol>
+    <p class="hint">Pick the same folder Syncthing-Fork shares as "fieldnotes". If you're not sure where it is, open Syncthing-Fork, tap the folder and look at its path.</p>
+  </div>
+</section>
+</main>
+
+<style>
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:2px solid var(--line);display:flex;justify-content:center;padding:8px max(8px,env(safe-area-inset-left)) calc(8px + env(safe-area-inset-bottom))}
+nav .in{display:flex;gap:6px;max-width:720px;width:100%}
+nav button{flex:1;font-size:14px;padding:6px 4px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;display:none;max-width:90vw;text-align:center;z-index:5}
+</style>
+<nav><div class="in">
+  <button data-go="capture">Capture</button><button data-go="notes">Notes</button><button data-go="insights">Insights</button><button data-go="style">Style</button><button data-go="setup">Folder</button>
+</div></nav>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const PROMPTS=[["title","Short title (optional)"],["who","Who's it a problem for?"],["what","What's the problem?"],["started","When did it start?"],["where","Where is it?"],["why","Why's it a problem?"],["fix_idea","Fix idea"],["fix_done","Fix done"],["tags","Tags"]];
+const LABEL={who:"Who",what:"What",started:"Started",where:"Where",why:"Why",fix_idea:"Fix idea",fix_done:"Fix done",tags:"Tags"};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const stamp=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const slug=t=>(t.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40))||"note";
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2600)}
+
+/* The Android app provides window.FS (the FieldNotes folder, voice, camera).
+   In a plain browser a stand-in keeps notes in this browser so the screens can be tried. */
+const FS=window.FS||(()=>{const m=ls.get("fs_mock",{});const save=()=>ls.set("fs_mock",m);return{
+  isApp:()=>false,folder:()=>m.__folder||"",pickFolder(){m.__folder="FieldNotes (browser test)";save();setTimeout(()=>window.onFolder&&onFolder(),50)},
+  list:()=>JSON.stringify(Object.keys(m).filter(k=>k.endsWith(".md")).sort().reverse().map(name=>({name,text:m[name]}))),
+  writeNote(n,t){m[n]=t;save();return true},writePhoto(n,b){m["photos/"+n]=b;save();return true},
+  readPhoto:n=>m["photos/"+n]?"data:image/jpeg;base64,"+m["photos/"+n]:"",
+  startVoice(){setTimeout(()=>window.onVoice&&onVoice("voice typing works"),300)},toast(){}}})();
+
+let notes=[],draft=null,step=0,mode="problem",filter="all",current=null;
+
+function newDraft(){draft={kind:mode,noticed:stamp(new Date()),fields:Object.fromEntries(PROMPTS.map(p=>[p[0],""])),body:"",photos:[]};
+  if(mode==="problem")draft.fields.where=ls.get("fs_where","");step=mode==="problem"?2:0;ls.set("fs_draft",null);renderCapture()}
+
+/* ---------- folder ---------- */
+function folder(){try{return FS.folder()}catch(e){return ""}}
+function loadAll(){
+  const f=folder();
+  $("#nofolder").style.display=f?"none":"block";
+  $("#foldername").textContent=f||"not picked yet";
+  if(!f){notes=[];$("#status").textContent="no folder yet";return}
+  try{notes=JSON.parse(FS.list()).map(o=>parseMd(o.name,o.text))}catch(e){notes=[];toast("Couldn't read the folder")}
+  $("#status").textContent=`${notes.length} notes`;
+  const v=location.hash.slice(1);if(v==="notes")renderNotes();if(v==="insights")renderInsights();
+}
+window.onFolder=()=>{loadAll();if(folder()){toast("Folder connected");go("capture")}};
+document.addEventListener("click",e=>{if(e.target.closest("[data-pick]"))FS.pickFolder()});
+
+/* ---------- capture ---------- */
+function cur(){return mode==="quick"?"body":PROMPTS[step][0]}
+function syncTxt(){const k=cur();if(k==="body")draft.body=$("#txt").value;else draft.fields[k]=$("#txt").value;ls.set("fs_draft",{draft:{...draft,photos:[]},step,mode})}
+function renderCapture(){
+  $("#m-problem").classList.toggle("on",mode==="problem");$("#m-quick").classList.toggle("on",mode==="quick");
+  const prob=mode==="problem";
+  $("#dots").innerHTML=prob?PROMPTS.map((p,i)=>`<i class="${i===step?"cur":draft.fields[p[0]]?"done":""}"></i>`).join(""):"";
+  $("#stepno").textContent=prob?`Step ${step+1} of ${PROMPTS.length}  ·  noticed ${draft.noticed.slice(11)}`:`Noticed ${draft.noticed.slice(11)}`;
+  $("#prompt").textContent=prob?PROMPTS[step][1]:"Quick note";
+  $("#txt").value=prob?draft.fields[PROMPTS[step][0]]:draft.body;
+  $("#b-back").style.display=prob?"":"none";$("#b-next").style.display=prob&&step<PROMPTS.length-1?"":"none";
+  $("#thumbs").innerHTML=draft.photos.map(p=>`<img alt="attached photo" src="${p.data}">`).join("");
+}
+function move(d){syncTxt();step=Math.max(0,Math.min(PROMPTS.length-1,step+d));renderCapture();$("#txt").focus()}
+function hasContent(n){return n.kind==="quick"?!!(n.body.trim()||n.photos.length):!!(n.photos.length||Object.entries(n.fields).some(([k,v])=>k!=="where"&&v.trim()))}
+function titleOf(n){if(n.kind==="quick"){const f=n.body.trim().split("\n")[0].slice(0,40);return f||(n.photos.length?"Photo "+n.noticed.slice(11):"Quick note")}
+  return n.fields.title.trim()||n.fields.what.trim()||"Problem note"}
+function saveDraft(){
+  syncTxt();if(!hasContent(draft)){toast("Nothing written yet");return}
+  if(!folder()){toast("Pick your FieldNotes folder first");go("setup");return}
+  const n={...draft,title:titleOf(draft)};
+  for(const p of n.photos){if(!FS.writePhoto(p.name,p.data.split(",")[1])){toast("Photo didn't save");return}}
+  const d=new Date();let name=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}_${slug(n.title)}.md`;
+  const taken=new Set(notes.map(x=>x.file));let k=2;while(taken.has(name)){name=name.replace(/(-\d+)?\.md$/,`-${k++}.md`)}
+  if(!FS.writeNote(name,toMd(n))){toast("Couldn't save. Check the folder on the Folder tab.");return}
+  if(n.kind==="problem"&&n.fields.where.trim())ls.set("fs_where",n.fields.where.trim());
+  toast("Saved to FieldNotes. Syncing to the Pi.");newDraft();loadAll();
+}
+async function addPhoto(file){
+  if(!file)return;
+  try{const img=await createImageBitmap(file);const s=Math.min(1,1600/Math.max(img.width,img.height));
+    const c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);const d=new Date();
+    draft.photos.push({name:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`,data:c.toDataURL("image/jpeg",0.8)});
+    renderCapture();toast("Photo attached")}catch(e){toast("Couldn't read that photo")}
+}
+window.onVoice=text=>{if(!text){toast("Didn't catch that");return}const t=$("#txt");const v=t.value;t.value=v+(v&&!/\s$/.test(v)?" ":"")+text.trim();syncTxt()};
+
+/* ---------- markdown, same format as the Pi ---------- */
+function toMd(n){
+  let md;
+  if(n.kind==="problem"){md=[`# ${n.title}`,`Noticed: ${n.noticed}`,...PROMPTS.slice(1).map(([k])=>`${LABEL[k]}: ${(n.fields[k]||"").trim()}`)].join("\n")+"\n"}
+  else md=`# ${n.title}\nNoticed: ${n.noticed}\n\n${n.body.trim()}\n`;
+  if(n.photos.length)md+="\nPhotos:\n"+n.photos.map(p=>`![](photos/${p.name})\n`).join("");
+  return md;
+}
+function parseMd(name,text){
+  const lines=text.split(/\r?\n/);const n={id:name,file:name,photos:[],fields:Object.fromEntries(PROMPTS.map(p=>[p[0],""])),body:""};
+  n.title=(lines[0]||"").replace(/^#\s*/,"")||name;
+  const keyOf=Object.fromEntries(Object.entries(LABEL).map(([k,v])=>[v.toLowerCase(),k]));let found=0,body=[];
+  for(const l of lines.slice(1)){const m=l.match(/^([A-Za-z ]+):\s?(.*)$/);
+    if(m&&m[1].toLowerCase()==="noticed")n.noticed=m[2].trim();
+    else if(m&&keyOf[m[1].toLowerCase()]){n.fields[keyOf[m[1].toLowerCase()]]=m[2];found++}
+    else if(/^!\[\]\(photos\//.test(l))n.photos.push({name:l.slice(11,-1)});
+    else if(l.trim()!=="Photos:")body.push(l)}
+  n.kind=found>=3?"problem":"quick";n.body=body.join("\n").trim();
+  n.noticed=n.noticed||name.slice(0,10)+" "+name.slice(11,13)+":"+name.slice(13,15);return n;
+}
+
+/* ---------- notes list ---------- */
+const all=()=>notes.slice().sort((a,b)=>(b.noticed||"").localeCompare(a.noticed||""));
+const isOpen=n=>n.kind==="problem"&&!(n.fields.fix_done||"").trim();
+function renderNotes(){
+  const fs=[["all","All"],["open","Open problems"],["fixed","Fixed"],["quick","Quick"],["photos","With photos"]];
+  $("#filters").innerHTML=fs.map(([k,l])=>`<button data-f="${k}" class="${filter===k?"on":""}">${l}</button>`).join("");
+  const q=$("#q").value.toLowerCase().trim();
+  const list=all().filter(n=>filter==="all"||(filter==="open"&&isOpen(n))||(filter==="fixed"&&n.kind==="problem"&&!isOpen(n))||(filter==="quick"&&n.kind==="quick")||(filter==="photos"&&n.photos.length))
+    .filter(n=>!q||JSON.stringify([n.title,n.fields,n.body]).toLowerCase().includes(q));
+  $("#list").innerHTML=list.length?list.map(n=>`<button class="note" data-id="${esc(n.id)}"><b>${esc(n.title)}</b><span class="meta"><span>${esc(n.noticed)}</span>${n.fields.where?`<span>${esc(n.fields.where)}</span>`:""}${n.kind==="problem"?`<span class="tag ${isOpen(n)?"open":"fixed"}">${isOpen(n)?"open":"fixed"}</span>`:""}${n.photos.length?`<span>${n.photos.length} photo</span>`:""}</span></button>`).join("")
+    :`<div class="empty">${!folder()?"Pick your FieldNotes folder on the Folder tab to see your notes.":all().length?"Nothing matches.":"No notes in the folder yet. Capture one."}</div>`;
+}
+function openNote(id){
+  current=notes.find(n=>n.id===id);if(!current)return;const n=current;
+  const rows=n.kind==="problem"?PROMPTS.slice(1).map(([k])=>`<dt>${LABEL[k]}</dt><dd>${esc(n.fields[k])||"<span style='color:var(--dim)'>-</span>"}</dd>`).join(""):"";
+  const imgs=n.photos.map(p=>{let src="";try{src=FS.readPhoto(p.name)}catch(e){}return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(src)?`<img alt="note photo" src="${src}">`:`<p class="hint">Photo ${esc(p.name)} hasn't synced yet.</p>`}).join("");
+  $("#detail").innerHTML=`<h2>${esc(n.title)}</h2><div class="meta"><span>Noticed ${esc(n.noticed)}</span><span class="tag">${esc(n.file)}</span></div>
+   ${rows?`<dl class="kv">${rows}</dl>`:`<p style="white-space:pre-wrap">${esc(n.body)}</p>`}
+   ${imgs}
+   ${isOpen(n)?`<label class="hint" for="fixin">Fixed it? Note what you did:</label><textarea id="fixin" style="min-height:80px"></textarea><div class="row"><button id="b-fix" class="save">Mark fixed</button></div>`:""}
+   <div class="row"><button id="b-copy">Copy text</button><button id="b-close">&lt; Notes</button></div>`;
+  go("detail");
+}
+
+/* ---------- insights ---------- */
+function bars(title,map,max=6){const e=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,max);if(!e.length)return"";const top=e[0][1];
+  return `<div class="block"><h2>${title}</h2>${e.map(([k,v])=>`<div class="bar"><span class="l">${esc(k)}</span><span class="t"><i style="width:${v/top*100}%"></i></span><span class="n">${v}</span></div>`).join("")}</div>`}
+function renderInsights(){
+  const A=all(),P=A.filter(n=>n.kind==="problem"),open=P.filter(isOpen);
+  $("#stats").innerHTML=`<div class="stat"><div class="big">${A.length}</div><span>notes</span></div><div class="stat am"><div class="big">${open.length}</div><span>open problems</span></div><div class="stat"><div class="big">${P.length-open.length}</div><span>fixed</span></div>`;
+  if(!A.length){$("#insight-body").innerHTML=`<div class="empty">Insights fill in as notes come in. Load your Pi notes to see the patterns.</div>`;return}
+  const count=f=>{const m={};for(const n of P){for(const v of f(n)){const k=v.trim();if(k)m[k]=(m[k]||0)+1}}return m};
+  const wk=[];const now=new Date();now.setHours(0,0,0,0);
+  for(let i=7;i>=0;i--){const s=new Date(now);s.setDate(s.getDate()-s.getDay()-i*7);const e=new Date(s);e.setDate(e.getDate()+7);
+    wk.push({l:`${s.getMonth()+1}/${s.getDate()}`,n:A.filter(x=>{const d=new Date((x.noticed||"").replace(" ","T"));return d>=s&&d<e}).length})}
+  const mx=Math.max(1,...wk.map(w=>w.n));
+  const oldest=open.slice().sort((a,b)=>(a.noticed||"").localeCompare(b.noticed||"")).slice(0,5);
+  $("#insight-body").innerHTML=`<div class="block"><h2>Notes per week</h2><div class="weeks">${wk.map(w=>`<div style="height:${w.n/mx*100}%"><span>${w.n||""}</span></div>`).join("")}</div><div class="wl">${wk.map(w=>`<span>${w.l}</span>`).join("")}</div></div>
+   ${bars("Where problems show up",count(n=>[n.fields.where]))}
+   ${bars("Who they hit",count(n=>[n.fields.who]))}
+   ${bars("Top tags",count(n=>(n.fields.tags||"").split(/[,#]/)))}
+   ${oldest.length?`<div class="block"><h2>Oldest open problems</h2>${oldest.map(n=>`<button class="note" data-id="${esc(n.id)}"><b>${esc(n.title)}</b><span class="meta"><span>${esc(n.noticed)}</span><span>${esc(n.fields.where)}</span></span></button>`).join("")}</div>`:""}`;
+}
+
+/* ---------- themes ---------- */
+const H=a=>"#"+a.map(v=>v.toString(16).padStart(2,"0")).join("");
+const THEMES=[
+ ["wasteland","Wasteland","Pip-Boy phosphor",[[5,11,6],[10,24,13],[80,255,140],[45,170,90],[25,90,50],[255,195,70],[255,95,75]],[[214,232,200],[196,218,182],[18,70,30],[40,110,55],[120,160,110],[150,95,0],[170,40,30]],1,"VT323,monospace",0],
+ ["cyber","Cyberpsychosis","Neon city glitch",[[10,4,18],[26,10,40],[0,240,255],[255,60,200],[90,40,120],[250,235,40],[255,40,90]],[[245,236,255],[230,215,250],[120,0,140],[0,130,160],[190,160,220],[170,120,0],[200,0,70]],1,"Orbitron,sans-serif",0],
+ ["medic","Medic","Clinical charting",[[14,22,36],[22,34,54],[225,235,248],[110,170,235],[60,85,120],[255,190,80],[255,95,95]],[[250,252,255],[234,241,250],[16,42,80],[30,100,190],[170,190,215],[190,110,0],[200,30,40]],0,"'IBM Plex Sans',sans-serif",1],
+ ["amber","Amber Terminal","Old CRT glow",[[14,8,0],[30,18,2],[255,176,0],[200,120,0],[100,60,0],[255,230,150],[255,90,60]],[[250,238,210],[240,224,190],[110,60,0],[160,95,0],[210,180,130],[170,90,0],[180,40,20]],1,"VT323,monospace",0],
+ ["bunker","Bunker","Blue and gold",[[6,14,34],[14,28,60],[255,210,60],[90,150,230],[40,70,120],[255,150,50],[255,90,80]],[[232,238,250],[214,224,244],[20,50,120],[180,130,0],[160,175,210],[190,100,0],[190,40,40]],0,"'Black Ops One',sans-serif",0],
+ ["arctic","Arctic","Ice and frost",[[8,18,28],[16,32,46],[200,240,255],[110,200,240],[50,90,120],[255,200,120],[255,110,120]],[[240,248,252],[222,238,246],[20,70,100],[40,140,190],[170,205,222],[180,110,20],[190,40,60]],0,"'IBM Plex Sans',sans-serif",1],
+ ["tactical","Tactical","Olive drab manual",[[20,22,14],[34,38,24],[210,200,150],[140,150,90],[70,76,46],[230,170,60],[220,90,60]],[[232,226,200],[220,212,180],[55,60,30],[100,110,55],[180,175,140],[160,100,0],[170,50,30]],0,"'Black Ops One',sans-serif",0],
+ ["blueprint","Blueprint","Drafting table",[[10,40,90],[16,52,110],[235,245,255],[150,200,255],[70,110,170],[255,220,120],[255,130,130]],[[236,244,255],[220,234,252],[10,50,120],[40,100,190],[170,195,230],[170,110,0],[190,40,40]],0,"'IBM Plex Mono',monospace",0],
+ ["hazard","Hazard","Safety orange",[[16,16,16],[32,30,28],[255,140,0],[230,230,220],[80,76,70],[255,215,0],[255,70,50]],[[245,243,238],[232,228,220],[30,30,30],[220,110,0],[190,185,175],[190,120,0],[200,40,20]],0,"Oswald,sans-serif",0],
+ ["night","Night Shift","Red low-light",[[10,0,0],[26,4,4],[255,60,50],[180,40,35],[90,20,18],[255,120,60],[255,160,120]],[[250,232,230],[240,215,212],[120,10,10],[170,40,35],[215,170,165],[170,70,0],[200,30,20]],1,"VT323,monospace",0]];
+const OUTL=[["Auto",null],["Green","#50ff8c"],["Cyan","#00dcff"],["Pink","#ff46c8"],["Amber","#ffb000"],["White","#ebebeb"],["Red","#ff463c"],["Blue","#3c78ff"]];
+let look=ls.get("fs_look",{theme:"wasteland",dark:true,outline:null});
+function applyLook(){
+  const t=THEMES.find(x=>x[0]===look.theme)||THEMES[0];const p=(look.dark?t[3]:t[4]).map(H);const r=document.documentElement.style;
+  r.setProperty("--bg",p[0]);r.setProperty("--panel",p[1]);r.setProperty("--ink",p[2]);r.setProperty("--dim",p[3]);
+  r.setProperty("--line",look.outline||p[4]);r.setProperty("--amber",p[5]);r.setProperty("--red",p[6]);
+  r.setProperty("--glow",look.dark?`0 0 12px ${p[2]}33`:"0 1px 3px #0002");r.setProperty("--head",t[6]);
+  r.setProperty("--body",t[7]?"'IBM Plex Sans',system-ui,sans-serif":"'IBM Plex Mono',ui-monospace,monospace");
+  document.documentElement.style.colorScheme=look.dark?"dark":"light";document.body.classList.toggle("scan",!!(t[5]&&look.dark));
+  ls.set("fs_look",look);
+}
+function renderStyle(){
+  $("#themes").innerHTML=THEMES.map(t=>{const p=(look.dark?t[3]:t[4]).map(H);
+    return `<button class="th${t[0]===look.theme?" sel":""}" data-theme-key="${t[0]}" style="background:${p[0]};color:${p[2]};border-color:${p[4]};font-family:${t[6].replace(/"/g,"'")}"><span><b>${t[1]}</b><br><small>${t[2]}</small></span><span class="sw">${p.slice(2).map(c=>`<i style="background:${c}"></i>`).join("")}</span></button>`}).join("");
+  $("#outl").innerHTML=OUTL.map(([n,c])=>`<button aria-label="${n} outline" data-outl="${c||""}" class="${(look.outline||"")===(c||"")?"on":""}">${c?`<i style="background:${c}"></i>`:"Auto"}</button>`).join("");
+  $("#b-dark").textContent="Dark mode: "+(look.dark?"on":"off");$("#b-dark").classList.toggle("on",look.dark);
+}
+
+/* ---------- routing ---------- */
+const VIEWS=["capture","notes","insights","style","setup","detail"];
+let view="capture";
+function go(v){if(!VIEWS.includes(v))v="capture";view=v;for(const x of VIEWS)$("#v-"+x).classList.toggle("show",x===v);
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.go===v||(v==="detail"&&b.dataset.go==="notes")));
+  if(v==="notes")renderNotes();if(v==="insights")renderInsights();if(v==="style")renderStyle();if(v!=="detail"&&location.hash!=="#"+v)history.replaceState(null,"","#"+v);window.scrollTo(0,0)}
+window.nativeBack=()=>{if(view==="detail"){go("notes");return true}if(view!=="capture"){go("capture");return true}return false};
+window.nativeResume=()=>loadAll();
+window.nativeOpen=w=>{loadAll();if(w==="open"){filter="open";go("notes");return}
+  if(w==="problem"||w==="quick"){syncTxt();if(!hasContent(draft)||mode!==w){mode=w;newDraft()}go("capture");setTimeout(()=>$("#txt").focus(),200)}};
+
+/* ---------- events ---------- */
+$("#m-problem").onclick=()=>{syncTxt();if(hasContent(draft)&&mode!=="problem"){toast("Save or discard first");return}mode="problem";newDraft()};
+$("#m-quick").onclick=()=>{syncTxt();if(hasContent(draft)&&mode!=="quick"){toast("Save or discard first");return}mode="quick";newDraft()};
+$("#txt").addEventListener("input",syncTxt);
+$("#txt").addEventListener("keydown",e=>{if(e.key==="Enter"&&mode==="problem"&&!e.shiftKey){e.preventDefault();step<PROMPTS.length-1?move(1):saveDraft()}});
+$("#b-back").onclick=()=>move(-1);$("#b-next").onclick=()=>move(1);$("#b-save").onclick=saveDraft;
+let discardArm=0;$("#b-cancel").onclick=()=>{syncTxt();if(hasContent(draft)&&Date.now()-discardArm>3000){discardArm=Date.now();toast("Tap Discard again to erase");return}newDraft()};
+$("#b-mic").onclick=()=>FS.startVoice();
+$("#f-photo").onchange=e=>{addPhoto(e.target.files[0]);e.target.value=""};
+$("#b-refresh").onclick=()=>{loadAll();renderNotes();toast(`${notes.length} notes`)};
+$("#q").addEventListener("input",renderNotes);
+document.body.addEventListener("click",e=>{const th=e.target.closest("[data-theme-key]");if(th){look.theme=th.dataset.themeKey;applyLook();renderStyle();return}
+  const ol=e.target.closest("[data-outl]");if(ol){look.outline=ol.dataset.outl||null;applyLook();renderStyle();return}
+  if(e.target.id==="b-dark"){look.dark=!look.dark;applyLook();renderStyle();return}
+  if(e.target.id==="b-reset"){look={theme:"wasteland",dark:true,outline:null};applyLook();renderStyle();return}
+  const f=e.target.closest("[data-f]");if(f){filter=f.dataset.f;renderNotes();return}
+  const n=e.target.closest(".note[data-id]");if(n){openNote(n.dataset.id);return}
+  const g=e.target.closest("[data-go]");if(g){go(g.dataset.go);return}
+  if(e.target.id==="b-close")go("notes");
+  if(e.target.id==="b-copy")navigator.clipboard.writeText(toMd(current)).then(()=>toast("Copied")).catch(()=>toast("Copy blocked"));
+  if(e.target.id==="b-fix"){const v=$("#fixin").value.trim();if(!v){toast("Write what fixed it");return}
+    current.fields.fix_done=v;if(FS.writeNote(current.file,toMd(current))){toast("Marked fixed");loadAll();openNote(current.id)}else toast("Couldn't save the change")}
+});
+window.addEventListener("hashchange",()=>go(location.hash.slice(1)));
+
+/* ---------- start ---------- */
+applyLook();
+const saved=ls.get("fs_draft",null);
+if(saved&&saved.draft){draft=saved.draft;step=saved.step;mode=saved.mode;renderCapture()}else newDraft();
+loadAll();
+go(location.hash.slice(1)||"capture");
+}
+</script>
+</body>
+</html>
