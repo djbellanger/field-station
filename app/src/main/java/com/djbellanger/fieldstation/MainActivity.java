@@ -210,6 +210,16 @@ public class MainActivity extends Activity {
             }
         }
 
+        @JavascriptInterface public boolean deleteNote(String name) {
+            boolean ok = Notes.delete(MainActivity.this, null, name);
+            if (ok) ProblemsWidget.refresh(MainActivity.this);
+            return ok;
+        }
+
+        @JavascriptInterface public boolean deletePhoto(String name) {
+            return Notes.delete(MainActivity.this, "photos", name);
+        }
+
         @JavascriptInterface public String readPhoto(String name) {
             byte[] b = Notes.readPhoto(MainActivity.this, name);
             return b == null ? "" : "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP);

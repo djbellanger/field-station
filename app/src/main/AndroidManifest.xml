@@ -51,7 +51,7 @@
 
         <receiver
             android:name=".ProblemsWidget"
-            android:label="Field Station open problems"
+            android:label="Field Station still open"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
