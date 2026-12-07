@@ -217,7 +217,7 @@ function loadAll(){
   $("#foldername").textContent=f||"not picked yet";
   if(!f){notes=[];$("#status").textContent="no folder yet";return}
   try{notes=JSON.parse(FS.list()).map(o=>parseMd(o.name,o.text))}catch(e){notes=[];toast("Couldn't read the folder")}
-  $("#status").textContent=`${notes.length} notes`;
+  $("#status").textContent="";
   const v=location.hash.slice(1);if(v==="notes")renderNotes();if(v==="insights")renderInsights();
 }
 window.onFolder=()=>{loadAll();if(folder()){toast("Folder connected");go("capture")}};
@@ -421,7 +421,7 @@ let discardArm=0;$("#b-cancel").onclick=()=>{syncTxt();if(hasContent(draft)&&Dat
 $("#b-mic").onclick=()=>FS.startVoice();
 $("#f-photo").onchange=e=>{addPhoto(e.target.files[0]);e.target.value=""};
 document.addEventListener("change",e=>{if(e.target.id==="f-after"){addPhoto(e.target.files[0],pendingAfter,"_after",renderAfter);e.target.value=""}});
-$("#b-refresh").onclick=()=>{loadAll();renderNotes();toast(`${notes.length} notes`)};
+$("#b-refresh").onclick=()=>{loadAll();renderNotes();toast("Refreshed")};
 $("#q").addEventListener("input",renderNotes);
 document.body.addEventListener("click",e=>{const th=e.target.closest("[data-theme-key]");if(th){look.theme=th.dataset.themeKey;applyLook();renderStyle();return}
   const ol=e.target.closest("[data-outl]");if(ol){look.outline=ol.dataset.outl||null;applyLook();renderStyle();return}
