@@ -10,8 +10,6 @@ import java.util.Map;
 
 /** Gives the home screen widgets the theme picked on the app's Style tab. */
 final class WidgetStyle {
-    private WidgetStyle() {}
-
     /** Per theme and mode: background, panel, text, mid, outline, warning, alert. Same palettes as the app and the Pi. */
     static final Map<String, int[]> T = new HashMap<>();
     static {
