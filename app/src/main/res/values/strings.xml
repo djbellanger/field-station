@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_quick_desc">Start a problem note or quick note in one tap</string>
+    <string name="widget_problems_desc">How many problems are still open, and the newest one</string>
+</resources>

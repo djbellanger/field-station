@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- a wrist screen: rounded bezel, glowing display, three note lines -->
+    <path android:fillColor="#FF0B1A0E" android:strokeColor="#FF50FF8C" android:strokeWidth="3"
+        android:pathData="M32,34 h44 a6,6 0 0 1 6,6 v28 a6,6 0 0 1 -6,6 h-44 a6,6 0 0 1 -6,-6 v-28 a6,6 0 0 1 6,-6 z" />
+    <path android:fillColor="#FF50FF8C" android:pathData="M36,44 h26 v4 h-26 z" />
+    <path android:fillColor="#FF2D9A5A" android:pathData="M36,52 h36 v4 h-36 z" />
+    <path android:fillColor="#FF2D9A5A" android:pathData="M36,60 h20 v4 h-20 z" />
+    <path android:fillColor="#FFFFC24A" android:pathData="M68,58 a4,4 0 1 1 0.1,0 z" />
+</vector>
