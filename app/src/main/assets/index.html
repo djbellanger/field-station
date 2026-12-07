@@ -164,7 +164,7 @@ pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padd
     <ol class="steps">
       <li><b>Pi to phone</b>: Syncthing copies every note the Pi saves into FieldNotes. Open this app or tap Refresh and they're here.</li>
       <li><b>Phone to Pi</b>: notes you save here go straight into FieldNotes, photos into FieldNotes/photos. Syncthing carries them to the Pi, where they show in the Note Log.</li>
-      <li><b>Widgets</b>: long-press your home screen, tap Widgets, find Field Station. One widget starts a note in a tap, the other counts open problems.</li>
+      <li><b>Widgets</b>: long-press your home screen, tap Widgets, find Field Station. Quick note starts a note in a tap, Still open counts what's open, and To-do list shows every open item with a box to check it off. Widgets follow the theme you pick on the Style tab.</li>
     </ol>
     <p class="hint">Pick the same folder Syncthing-Fork shares as "fieldnotes". If you're not sure where it is, open Syncthing-Fork, tap the folder and look at its path.</p>
   </div>
@@ -390,6 +390,7 @@ function applyLook(){
   r.setProperty("--body",t[7]?"'IBM Plex Sans',system-ui,sans-serif":"'IBM Plex Mono',ui-monospace,monospace");
   document.documentElement.style.colorScheme=look.dark?"dark":"light";document.body.classList.toggle("scan",!!(t[5]&&look.dark));
   ls.set("fs_look",look);
+  try{if(FS.setLook)FS.setLook(look.theme,!!look.dark)}catch(e){}
 }
 function renderStyle(){
   $("#themes").innerHTML=THEMES.map(t=>{const p=(look.dark?t[3]:t[4]).map(H);
@@ -407,6 +408,7 @@ function go(v){if(!VIEWS.includes(v))v="capture";view=v;for(const x of VIEWS)$("
 window.nativeBack=()=>{if(view==="detail"){go("notes");return true}if(view!=="capture"){go("capture");return true}return false};
 window.nativeResume=()=>loadAll();
 window.nativeOpen=w=>{loadAll();if(w==="open"){filter="open";go("notes");return}
+  if(w.startsWith("note:")){const id=w.slice(5);if(notes.find(n=>n.id===id))openNote(id);else{filter="open";go("notes")}return}
   if(w==="problem"||w==="quick"){syncTxt();if(!hasContent(draft)||mode!==w){mode=w;newDraft()}go("capture");setTimeout(()=>$("#txt").focus(),200)}};
 
 /* ---------- events ---------- */
