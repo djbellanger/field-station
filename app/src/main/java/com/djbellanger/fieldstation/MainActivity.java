@@ -193,6 +193,11 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public void setLook(String theme, boolean dark) {
+            WidgetStyle.save(MainActivity.this, theme, dark);
+            ProblemsWidget.refresh(MainActivity.this);
+        }
+
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {

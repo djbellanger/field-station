@@ -31,6 +31,19 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".WidgetActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".TodoService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <provider
             android:name=".PhotoProvider"
             android:authorities="com.djbellanger.fieldstation.photos"
@@ -59,6 +72,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_problems" />
+        </receiver>
+        <receiver
+            android:name=".TodoWidget"
+            android:label="Field Station to-do list"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_todo" />
         </receiver>
     </application>
 </manifest>
