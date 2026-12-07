@@ -30,12 +30,6 @@ public class TodoService extends RemoteViewsService {
         @Override public void onDataSetChanged() {
             items = Notes.tree(c) == null ? new ArrayList<>() : Notes.openItems(c);
             st = WidgetStyle.get(c);
-            // Header count comes from the same read as the rows, so the two always agree
-            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID && Notes.tree(c) != null) {
-                RemoteViews h = new RemoteViews(c.getPackageName(), R.layout.widget_todo);
-                h.setTextViewText(R.id.todo_header, "TO DO  ·  " + items.size() + " open");
-                AppWidgetManager.getInstance(c).partiallyUpdateAppWidget(widgetId, h);
-            }
         }
 
         @Override public void onDestroy() { items.clear(); }

@@ -25,7 +25,6 @@ public class TodoWidget extends AppWidgetProvider {
     }
 
     static void draw(Context c, AppWidgetManager m, int[] ids) {
-        // The count is filled in by TodoService from the same read as the rows
         String header = Notes.tree(c) == null ? "PICK FOLDER IN APP" : "TO DO";
         WidgetStyle st = WidgetStyle.get(c);
         for (int id : ids) {
