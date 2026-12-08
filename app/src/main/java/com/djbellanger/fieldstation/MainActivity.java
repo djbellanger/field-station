@@ -29,7 +29,7 @@ import java.util.ArrayList;
 
 /** Hosts the Field Station screens (assets/index.html) and gives them the FieldNotes folder, voice and camera. */
 public class MainActivity extends Activity {
-    static final int REQ_FOLDER = 1, REQ_VOICE = 2, REQ_FILE = 3;
+    static final int REQ_FOLDER = 1, REQ_VOICE = 2, REQ_FILE = 3, REQ_CAMERA = 4;
 
     WebView web;
     ValueCallback<Uri[]> fileCallback;
@@ -159,6 +159,17 @@ public class MainActivity extends Activity {
                 if (r != null && !r.isEmpty()) text = r.get(0);
             }
             js("window.onVoice && onVoice(" + JSONObject.quote(text) + ")");
+        } else if (req == REQ_CAMERA) {
+            // Photo tile: hand the shot to the page as a data URL; the page shrinks and attaches it
+            File f = PhotoProvider.file(this);
+            if (result == RESULT_OK && f.exists() && f.length() > 0) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                    String b64 = Base64.encodeToString(Notes.readAll(in), Base64.NO_WRAP);
+                    js("window.onPhoto && onPhoto('data:image/jpeg;base64," + b64 + "')");
+                } catch (Exception e) {
+                    Toast.makeText(this, "Couldn't read that photo", Toast.LENGTH_LONG).show();
+                }
+            }
         } else if (req == REQ_FILE && fileCallback != null) {
             Uri[] picked = null;
             if (result == RESULT_OK) {
@@ -239,6 +250,21 @@ public class MainActivity extends Activity {
                     startActivityForResult(i, REQ_VOICE);
                 } catch (ActivityNotFoundException e) {
                     Toast.makeText(MainActivity.this, "No voice typing app found", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface public void takePhoto() {
+            runOnUiThread(() -> {
+                Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                File f = PhotoProvider.file(MainActivity.this);
+                if (f.exists()) f.delete();
+                camera.putExtra(MediaStore.EXTRA_OUTPUT, PhotoProvider.uri());
+                camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    startActivityForResult(camera, REQ_CAMERA);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No camera app found", Toast.LENGTH_LONG).show();
                 }
             });
         }

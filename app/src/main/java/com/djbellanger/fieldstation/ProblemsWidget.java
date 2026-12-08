@@ -52,6 +52,9 @@ public class ProblemsWidget extends AppWidgetProvider {
         AppWidgetManager m = AppWidgetManager.getInstance(app);
         TodoWidget.refresh(app);
         QuickNoteWidget.refresh(app);
+        NextUpWidget.refresh(app);
+        PairWidget.refresh(app);
+        TileWidget.refreshAll(app);
         int[] ids = m.getAppWidgetIds(new ComponentName(app, ProblemsWidget.class));
         if (ids.length == 0) return;
         new Thread(() -> draw(app, m, ids)).start();
