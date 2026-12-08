@@ -3,4 +3,7 @@
     <string name="widget_quick_desc">Start a problem note or quick note in one tap</string>
     <string name="widget_problems_desc">How many notes are still open, and the newest one</string>
     <string name="widget_todo_desc">Your open notes as a checklist. Tap the box to check one off.</string>
+    <string name="widget_tile_desc">One tap to start a note</string>
+    <string name="widget_pair_desc">Talk a note or snap a photo note</string>
+    <string name="widget_next_desc">Your newest open item. Tap the box to check it off.</string>
 </resources>

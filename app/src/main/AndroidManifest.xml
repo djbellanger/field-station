@@ -84,5 +84,71 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_todo" />
         </receiver>
+        <receiver
+            android:name=".TileProblem"
+            android:label="FS tile: new problem"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile" />
+        </receiver>
+        <receiver
+            android:name=".TileQuick"
+            android:label="FS tile: quick note"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile" />
+        </receiver>
+        <receiver
+            android:name=".TileVoice"
+            android:label="FS tile: talk a note"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile" />
+        </receiver>
+        <receiver
+            android:name=".TilePhoto"
+            android:label="FS tile: photo note"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile" />
+        </receiver>
+        <receiver
+            android:name=".PairWidget"
+            android:label="Field Station talk and photo"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pair" />
+        </receiver>
+        <receiver
+            android:name=".NextUpWidget"
+            android:label="Field Station next up"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next" />
+        </receiver>
     </application>
 </manifest>
