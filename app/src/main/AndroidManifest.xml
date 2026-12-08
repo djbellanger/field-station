@@ -85,8 +85,8 @@
                 android:resource="@xml/widget_todo" />
         </receiver>
         <receiver
-            android:name=".TileProblem"
-            android:label="FS tile: new problem"
+            android:name=".TileWidget$Note"
+            android:label="Field Station tile: note"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -96,8 +96,8 @@
                 android:resource="@xml/widget_tile" />
         </receiver>
         <receiver
-            android:name=".TileQuick"
-            android:label="FS tile: quick note"
+            android:name=".TileWidget$Problem"
+            android:label="Field Station tile: problem"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -107,8 +107,8 @@
                 android:resource="@xml/widget_tile" />
         </receiver>
         <receiver
-            android:name=".TileVoice"
-            android:label="FS tile: talk a note"
+            android:name=".TileWidget$Talk"
+            android:label="Field Station tile: talk"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -118,8 +118,8 @@
                 android:resource="@xml/widget_tile" />
         </receiver>
         <receiver
-            android:name=".TilePhoto"
-            android:label="FS tile: photo note"
+            android:name=".TileWidget$Photo"
+            android:label="Field Station tile: photo"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -129,15 +129,15 @@
                 android:resource="@xml/widget_tile" />
         </receiver>
         <receiver
-            android:name=".PairWidget"
-            android:label="Field Station talk and photo"
+            android:name=".TileWidget$List"
+            android:label="Field Station tile: to-do"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_pair" />
+                android:resource="@xml/widget_tile" />
         </receiver>
         <receiver
             android:name=".NextUpWidget"
@@ -148,7 +148,18 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_next" />
+                android:resource="@xml/widget_nextup" />
+        </receiver>
+        <receiver
+            android:name=".DuoWidget"
+            android:label="Field Station note and photo"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_duo" />
         </receiver>
     </application>
 </manifest>
