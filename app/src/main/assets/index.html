@@ -409,7 +409,10 @@ window.nativeBack=()=>{if(view==="detail"){go("notes");return true}if(view!=="ca
 window.nativeResume=()=>loadAll();
 window.nativeOpen=w=>{loadAll();if(w==="open"){filter="open";go("notes");return}
   if(w.startsWith("note:")){const id=w.slice(5);if(notes.find(n=>n.id===id))openNote(id);else{filter="open";go("notes")}return}
-  if(w==="problem"||w==="quick"){syncTxt();if(!hasContent(draft)||mode!==w){mode=w;newDraft()}go("capture");setTimeout(()=>$("#txt").focus(),200)}};
+  if(w==="problem"||w==="quick"){syncTxt();if(!hasContent(draft)||mode!==w){mode=w;newDraft()}go("capture");setTimeout(()=>$("#txt").focus(),200)}
+  if(w==="voice"||w==="photo"){syncTxt();if(!hasContent(draft)){mode="quick";newDraft()}go("capture");
+    if(w==="voice")setTimeout(()=>FS.startVoice(),250);else if(FS.takePhoto)FS.takePhoto();else $("#f-photo").click()}};
+window.onPhoto=d=>{fetch(d).then(r=>r.blob()).then(b=>addPhoto(b)).catch(()=>toast("Couldn't read that photo"))};
 
 /* ---------- events ---------- */
 $("#m-problem").onclick=()=>{syncTxt();if(hasContent(draft)&&mode!=="problem"){toast("Save or discard first");return}mode="problem";newDraft()};
