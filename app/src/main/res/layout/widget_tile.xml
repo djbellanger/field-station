@@ -9,25 +9,24 @@
     android:padding="4dp">
 
     <TextView
-        android:id="@+id/tile_glyph"
+        android:id="@+id/tile_icon"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:includeFontPadding="false"
         android:text="+"
         android:textColor="@color/fs_green"
-        android:textSize="26sp"
+        android:textSize="28sp"
         android:textStyle="bold"
-        android:fontFamily="monospace"
-        android:includeFontPadding="false" />
+        android:fontFamily="monospace" />
 
     <TextView
         android:id="@+id/tile_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="QUICK"
+        android:maxLines="1"
+        android:text="NOTE"
         android:textColor="@color/fs_dim"
         android:textSize="10sp"
         android:textStyle="bold"
-        android:fontFamily="monospace"
-        android:maxLines="1" />
+        android:fontFamily="monospace" />
 </LinearLayout>

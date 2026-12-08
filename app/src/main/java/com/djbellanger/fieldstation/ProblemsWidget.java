@@ -53,7 +53,7 @@ public class ProblemsWidget extends AppWidgetProvider {
         TodoWidget.refresh(app);
         QuickNoteWidget.refresh(app);
         NextUpWidget.refresh(app);
-        PairWidget.refresh(app);
+        DuoWidget.refresh(app);
         TileWidget.refreshAll(app);
         int[] ids = m.getAppWidgetIds(new ComponentName(app, ProblemsWidget.class));
         if (ids.length == 0) return;

@@ -6,12 +6,11 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.view.View;
 import android.widget.RemoteViews;
 
 import java.util.List;
 
-/** 2x1: the newest open item with a box to check it off. The next one slides in after. */
+/** 2x1: the newest open item with a box to check it off. Checking one brings up the next. */
 public class NextUpWidget extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
@@ -28,34 +27,36 @@ public class NextUpWidget extends AppWidgetProvider {
 
     static void draw(Context c, AppWidgetManager m, int[] ids) {
         Notes.Item top = null;
-        boolean noFolder = Notes.tree(c) == null;
-        if (!noFolder) {
+        boolean folder = Notes.tree(c) != null;
+        if (folder) {
             List<Notes.Item> items = Notes.openItems(c);
             if (!items.isEmpty()) top = items.get(0);
         }
         WidgetStyle st = WidgetStyle.get(c);
         for (int id : ids) {
-            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_next);
-            WidgetStyle.tint(v, R.id.next_root, st.bg);
-            WidgetStyle.tint(v, R.id.next_check, st.ink);
-            v.setTextColor(R.id.next_title, st.ink);
-            v.setTextColor(R.id.next_sub, st.mid);
+            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_nextup);
+            WidgetStyle.tint(v, R.id.nu_root, st.bg);
+            WidgetStyle.tint(v, R.id.nu_check, st.ink);
+            v.setTextColor(R.id.nu_label, st.warn);
+            v.setTextColor(R.id.nu_title, st.ink);
             if (top == null) {
-                v.setViewVisibility(R.id.next_check, View.GONE);
-                v.setTextViewText(R.id.next_title, noFolder ? "Pick folder in app" : "All clear");
-                v.setTextViewText(R.id.next_sub, noFolder ? "" : "Tap to capture something");
-                v.setOnClickPendingIntent(R.id.next_text, QuickNoteWidget.open(c, "quick", 37));
+                v.setTextViewText(R.id.nu_title, folder ? "All clear" : "Pick folder in app");
+                v.setViewVisibility(R.id.nu_check, android.view.View.GONE);
+                v.setOnClickPendingIntent(R.id.nu_text, QuickNoteWidget.open(c, "quick", 33));
             } else {
-                v.setViewVisibility(R.id.next_check, View.VISIBLE);
-                v.setTextViewText(R.id.next_title, top.title);
-                v.setTextViewText(R.id.next_sub, top.sub);
+                v.setTextViewText(R.id.nu_title, top.title);
+                v.setViewVisibility(R.id.nu_check, android.view.View.VISIBLE);
                 Intent check = new Intent(c, WidgetActionActivity.class);
                 check.putExtra("op", "check");
                 check.putExtra("file", top.file);
                 check.putExtra("title", top.title);
-                v.setOnClickPendingIntent(R.id.next_check, PendingIntent.getActivity(c, 38, check,
+                v.setOnClickPendingIntent(R.id.nu_check, PendingIntent.getActivity(c, 31, check,
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-                v.setOnClickPendingIntent(R.id.next_text, QuickNoteWidget.open(c, "note:" + top.file, 39));
+                Intent open = new Intent(c, WidgetActionActivity.class);
+                open.putExtra("op", "open");
+                open.putExtra("file", top.file);
+                v.setOnClickPendingIntent(R.id.nu_text, PendingIntent.getActivity(c, 32, open,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             }
             m.updateAppWidget(id, v);
         }
