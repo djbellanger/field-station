@@ -10,4 +10,5 @@
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_quick"
+    android:previewLayout="@layout/widget_quick"
     android:description="@string/widget_quick_desc" />

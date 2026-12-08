@@ -8,5 +8,5 @@
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_nextup"
-    android:previewLayout="@layout/widget_nextup"
+    android:previewLayout="@layout/preview_nextup"
     android:description="@string/widget_nextup_desc" />

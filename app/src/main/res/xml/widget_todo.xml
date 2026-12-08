@@ -9,4 +9,5 @@
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_todo"
+    android:previewLayout="@layout/preview_todo"
     android:description="@string/widget_todo_desc" />
