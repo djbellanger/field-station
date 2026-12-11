@@ -52,11 +52,17 @@ jobs:
         with:
           name: FieldStation-apk
           path: FieldStation.apk
-
-      - name: Publish a release with the APK
+      - name: Publish (full release when the changelog has this version, otherwise a test pre-release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" FieldStation.apk \
-            --title "Field Station v1.0.${{ github.run_number }}" \
-            --notes "On your phone: tap FieldStation.apk below to download it, then open it to install. Updates install right over the old version."
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          NOTES=$(awk -v h="## Android v$VER " 'index($0,h)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md)
+          if [ -n "$NOTES" ] && ! gh release view "android-v$VER" >/dev/null 2>&1; then
+            gh release create "android-v$VER" FieldStation.apk --latest \
+              --title "Field Station Android v$VER" --notes "$NOTES"
+          else
+            gh release create "android-v$VER-dev.${{ github.run_number }}" FieldStation.apk --prerelease \
+              --title "Android $VER test build ${{ github.run_number }}" \
+              --notes "Test build for $VER. Not a final release. Tap FieldStation.apk to install over your current app."
+          fi
