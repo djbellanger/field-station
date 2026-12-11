@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.4"
+fs.VERSION = "2.0.5"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -447,6 +447,57 @@ class App2(fs.App):
             self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
         self.footer_home([("CHECK NOW", self.refresh_status, None)])
 
+    # ----- SCANLINE TEXTURE (any theme, light or dark)
+    SCAN_LEVELS = [("AUTO", None), ("OFF", 0.0), ("SOFT", 0.25), ("MEDIUM", 0.45), ("STRONG", 0.7)]
+
+    def scan_amount(self):
+        """0..1 darkening for each line. AUTO keeps each theme's original look."""
+        name = self.state.get("scan", "AUTO")
+        amt = dict(self.SCAN_LEVELS).get(name)
+        if amt is None:
+            return 1.0 if fs.SCAN else 0.0
+        return amt
+
+    def cycle_scan(self):
+        names = [n for n, _ in self.SCAN_LEVELS]
+        cur = self.state.get("scan", "AUTO")
+        self.state["scan"] = names[(names.index(cur) + 1) % len(names)] if cur in names else "AUTO"
+        fs.save_state(self.state)
+        self.dirty = True
+
+    def draw_theme(self):
+        super().draw_theme()
+        r = pygame.Rect(536, 324, 252, 62)
+        pygame.draw.rect(self.s, fs.BG, r.inflate(8, 8))   # covers the old "Saved on this device." note
+        self.button(r, "LINES: " + self.state.get("scan", "AUTO"), self.cycle_scan, size=20)
+
+    def draw(self):
+        self.buttons = []
+        self.s.fill(fs.BG)
+        getattr(self, "draw_" + self.mode)()
+        msg, until, col = self.toast
+        if msg and time.time() < until:
+            col = col or fs.FG
+            img = fs.font(22).render(msg, True, fs.BG)
+            r = img.get_rect(center=(fs.W // 2, fs.H // 2))
+            pygame.draw.rect(self.s, col, r.inflate(36, 24), border_radius=10)
+            self.s.blit(img, r)
+        amt = self.scan_amount()
+        if amt > 0:
+            # a see-through layer of dark lines: darkens whatever is under it, so it works on light themes too
+            a = int(255 * amt)
+            if getattr(self, "_scan_a", None) != a:
+                self._scan = pygame.Surface((fs.W, fs.H), pygame.SRCALPHA)
+                for y in range(0, fs.H, 4):
+                    pygame.draw.line(self._scan, (0, 0, 0, a), (0, y), (fs.W, y))
+                self._scan_a = a
+            self.s.blit(self._scan, (0, 0))
+        if self.screen.get_size() == (fs.W, fs.H):
+            self.screen.blit(self.s, (0, 0))
+        else:
+            self.screen.blit(pygame.transform.smoothscale(self.s, self.screen.get_size()), (0, 0))
+        pygame.display.flip()
+
     # ----- PHONE-STYLE KEYBOARD
     ROWS = [("qwertyuiop", "1234567890"), ("asdfghjkl", "@#&*-+=()"), ("zxcvbnm", "_$\"':;/")]
     SYM = ["1234567890", "@#$_&-+()/", "*\"':;!?%"]
@@ -483,7 +534,7 @@ class App2(fs.App):
             x = 4
             if i == 1 and len(chars) < 10:
                 x += (10 - len(chars)) * unit // 2
-            if i == 2:
+            if i == 2 and not self.sym:
                 key(4, y, int(unit * 1.5), "shift", None, "CAPS" if self.caps else "SHIFT")
                 x = 4 + int(unit * 1.5)
             for j, ch in enumerate(chars):
