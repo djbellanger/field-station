@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.6"
+fs.VERSION = "2.1.0"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 

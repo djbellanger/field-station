@@ -1,8 +1,19 @@
+# Field Station
+
+A DIY wearable field note-taking computer built on a Raspberry Pi 3B+, plus an Android companion app. Write a note the moment you see something, check it off when it's done, and have it on both devices.
+
+Both apps read and write the same **FieldNotes** folder, which Syncthing keeps in sync, so notes made on either device show up on the other in seconds. Notes are plain Markdown.
+
+| App | Where | Releases |
+|---|---|---|
+| **Pi touchscreen app** | [`pi/`](pi/README.md) | tagged `pi-v2.x` |
+| **Android companion** | this page, below | tagged `v1.0.x` (APK) |
+
+See the [changelog](CHANGELOG.md) for what's new on the Pi.
+
+---
+
 # Field Station for Android
-
-Phone companion for the Field Station, a DIY wearable field note-taking computer built on a Raspberry Pi 3B+.
-
-The app reads and writes notes straight into the **FieldNotes** folder that Syncthing keeps in sync with the Pi, so notes made on either device show up on the other in seconds. Notes are plain Markdown in the same format the Pi uses.
 
 ## What it does
 
