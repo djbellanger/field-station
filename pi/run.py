@@ -16,14 +16,14 @@ Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obs
   today.md        one "HH:MM thing" per line, for TODAY
   status.txt      one "Name host port" per line, for STATUS
 """
-import os, sys, re, time, random, socket, threading, datetime, subprocess
+import os, sys, re, time, math, random, socket, colorsys, threading, datetime, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.5"
+fs.VERSION = "2.0.6"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -63,6 +63,62 @@ def setting(name):
             f.write(DEFAULTS[name])
     with open(path) as f:
         return f.read()
+
+
+# ---------------------------------------------------------------- custom theme
+SLOTS = ["BG", "PANEL", "TEXT", "ACCENT", "DIM", "WARN", "ALERT"]
+SLOT_VARS = ["BG", "PANEL", "FG", "MID", "DIM", "WARN", "RED"]
+_orig_apply = fs.apply_theme
+
+
+def theme_id(key, dark):
+    return f"{key}:{'dark' if dark else 'light'}"
+
+
+def apply_theme(key="wasteland", dark=True, outline=None):
+    """v1 theme, then any colors the user changed for this theme (and mode) on top."""
+    _orig_apply(key, dark, outline)
+    ov = fs.load_state().get("overrides", {}).get(theme_id(key, dark), {})
+    for i, var in enumerate(SLOT_VARS):
+        if str(i) in ov:
+            setattr(fs, var, tuple(ov[str(i)]))
+
+
+fs.apply_theme = apply_theme
+
+
+def luminance(c):
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(v) for v in c[:3])
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+WHEEL_R = 150
+_wheel = None
+
+
+def wheel_surface():
+    """Hue around the circle, saturation outward, full brightness. Built once, in 2 px steps."""
+    global _wheel
+    if _wheel is None:
+        d = WHEEL_R * 2
+        _wheel = pygame.Surface((d, d), pygame.SRCALPHA)
+        for y in range(0, d, 2):
+            for x in range(0, d, 2):
+                dx, dy = x + 1 - WHEEL_R, y + 1 - WHEEL_R
+                dist = math.hypot(dx, dy)
+                if dist <= WHEEL_R:
+                    h = (math.atan2(dy, dx) / (2 * math.pi)) % 1.0
+                    r, g, b = colorsys.hsv_to_rgb(h, dist / WHEEL_R, 1.0)
+                    _wheel.fill((int(r * 255), int(g * 255), int(b * 255), 255), (x, y, 2, 2))
+    return _wheel
 
 
 # ---------------------------------------------------------------- note data
@@ -160,6 +216,12 @@ class App2(fs.App):
             ev = _get(*a, **k)
             if any(e.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) for e in ev):
                 self._release_pending = True
+            if self.mode == "wheel" and time.time() - self.pick["t"] > 0.4:   # ignore the drag from the tap that opened it
+                for e in ev:
+                    if e.type == pygame.FINGERMOTION:
+                        self.wheel_touch((int(e.x * fs.W), int(e.y * fs.H)))
+                    elif e.type == pygame.MOUSEMOTION and e.buttons[0] and not getattr(e, "touch", False):
+                        self.wheel_touch(self.to_local(e.pos))
             self.kb_repeat()
             return ev
         self._release_pending = False
@@ -466,10 +528,141 @@ class App2(fs.App):
         self.dirty = True
 
     def draw_theme(self):
-        super().draw_theme()
-        r = pygame.Rect(536, 324, 252, 62)
-        pygame.draw.rect(self.s, fs.BG, r.inflate(8, 8))   # covers the old "Saved on this device." note
-        self.button(r, "LINES: " + self.state.get("scan", "AUTO"), self.cycle_scan, size=20)
+        st = self.state
+        cur, dark = st.get("theme", "wasteland"), st.get("dark", True)
+        self.header("THEME", "dark mode" if dark else "light mode")
+        tw, th, gap = 150, 92, 8
+        for i, t in enumerate(fs.THEMES):
+            x = 12 + (i % 5) * (tw + gap)
+            y = 54 + (i // 5) * (th + gap)
+            pal = t[2] if dark else t[3]
+            r = pygame.Rect(x, y, tw, th)
+            pygame.draw.rect(self.s, pal[0], r, border_radius=10)
+            pygame.draw.rect(self.s, pal[1], r.inflate(-16, -40).move(0, 10), border_radius=6)
+            pygame.draw.rect(self.s, pal[2] if t[0] == cur else pal[4], r, 4 if t[0] == cur else 2, border_radius=10)
+            for j, word in enumerate(t[1].split(" ")[:2]):
+                img = fs.font(15).render(word, True, pal[2])
+                self.s.blit(img, (r.centerx - img.get_width() // 2, y + 8 + j * 18))
+            for k, c in enumerate(pal[2:7]):
+                pygame.draw.circle(self.s, c, (x + 30 + k * 22, y + th - 18), 6)
+            self.buttons.append((r, lambda k=t[0]: self.set_theme(key=k)))
+        # colors row: outline + the active theme's 7 colors, tap any to change it
+        y, w, g = 256, 92, 8
+        ol = tuple(st["outline"]) if st.get("outline") else None
+        cols = [("OUTLINE", ol or fs.OUTLINE or fs.FG, "outline")] + \
+               [(SLOTS[i], getattr(fs, v), i) for i, v in enumerate(SLOT_VARS)]
+        ov = st.get("overrides", {}).get(theme_id(cur, dark), {})
+        for i, (name, col, slot) in enumerate(cols):
+            r = pygame.Rect(12 + i * (w + g), y, w, 48)
+            pygame.draw.rect(self.s, col, r, border_radius=8)
+            changed = (slot == "outline" and ol) or (slot != "outline" and str(slot) in ov)
+            pygame.draw.rect(self.s, fs.FG if changed else fs.DIM, r, 3 if changed else 1, border_radius=8)
+            lbl = "AUTO" if slot == "outline" and not ol else name
+            img = fs.font(13).render(lbl, True, (0, 0, 0) if luminance(col) > 0.35 else (255, 255, 255))
+            self.s.blit(img, img.get_rect(center=r.center))
+            self.buttons.append((r, lambda sl=slot, c=col: self.open_wheel(sl, c, "theme")))
+        y = 318
+        self.button((12, y, 250, 62), "DARK MODE: " + ("ON" if dark else "OFF"), lambda: self.set_theme(dark=not dark),
+                    active=dark, size=20)
+        self.button((274, y, 250, 62), "RESET COLORS", self.reset_colors, size=20)
+        self.button((536, y, 252, 62), "LINES: " + st.get("scan", "AUTO"), self.cycle_scan, size=20)
+        self.text("Tap a color to change it.", (440, fs.H - 52), 16, fs.DIM)
+        self.button((12, fs.H - 74, 200, 62), "< HOME", self.go_home)
+        self.button((224, fs.H - 74, 200, 62), "SYSTEM", self.open_system)
+
+    def reset_colors(self):
+        st = self.state
+        if self.ask_confirm("resetcol", "Tap again to reset this theme's colors"):
+            st.get("overrides", {}).pop(theme_id(st.get("theme", "wasteland"), st.get("dark", True)), None)
+            fs.save_state(st)   # apply_theme reads overrides from disk, so save first
+            self.set_theme(outline=None)
+            self.say("Colors reset.", None, 2)
+
+    # ----- COLOR WHEEL
+    def open_wheel(self, slot, color, back):
+        h, s_, v = colorsys.rgb_to_hsv(*(c / 255 for c in color[:3]))
+        self.pick = {"slot": slot, "h": h, "s": s_, "v": v, "orig": tuple(color[:3]), "back": back,
+                     "t": time.time()}
+        self.mode = "wheel"
+
+    def pick_color(self):
+        p = self.pick
+        r, g, b = colorsys.hsv_to_rgb(p["h"], p["s"], p["v"])
+        return (int(r * 255), int(g * 255), int(b * 255))
+
+    WHEEL_C = (190, 252)  # wheel centre on the 800x480 screen
+    SLIDER = pygame.Rect(372, 102, 46, 300)
+
+    def wheel_touch(self, pos):
+        cx, cy = self.WHEEL_C
+        dx, dy = pos[0] - cx, pos[1] - cy
+        dist = math.hypot(dx, dy)
+        if dist <= WHEEL_R + 12:
+            self.pick["h"] = (math.atan2(dy, dx) / (2 * math.pi)) % 1.0
+            self.pick["s"] = min(1.0, dist / WHEEL_R)
+            if self.pick["v"] < 0.15:
+                self.pick["v"] = 1.0
+            self.dirty = True
+            return True
+        if self.SLIDER.inflate(30, 20).collidepoint(pos):
+            self.pick["v"] = max(0.0, min(1.0, 1 - (pos[1] - self.SLIDER.y) / self.SLIDER.h))
+            self.dirty = True
+            return True
+        return False
+
+    def draw_wheel(self):
+        p = self.pick
+        name = "OUTLINE" if p["slot"] == "outline" else SLOTS[p["slot"]]
+        self.header("PICK COLOR: " + name)
+        cx, cy = self.WHEEL_C
+        self.s.blit(wheel_surface(), (cx - WHEEL_R, cy - WHEEL_R))
+        if p["v"] < 1.0:   # dim the wheel to show the chosen brightness
+            shade = pygame.Surface((WHEEL_R * 2, WHEEL_R * 2), pygame.SRCALPHA)
+            pygame.draw.circle(shade, (0, 0, 0, int(255 * (1 - p["v"]))), (WHEEL_R, WHEEL_R), WHEEL_R)
+            self.s.blit(shade, (cx - WHEEL_R, cy - WHEEL_R))
+        a = p["h"] * 2 * math.pi
+        mx, my = cx + math.cos(a) * p["s"] * WHEEL_R, cy + math.sin(a) * p["s"] * WHEEL_R
+        pygame.draw.circle(self.s, (255, 255, 255), (int(mx), int(my)), 11, 3)
+        pygame.draw.circle(self.s, (0, 0, 0), (int(mx), int(my)), 13, 2)
+        # brightness slider
+        sl = self.SLIDER
+        r, g, b = colorsys.hsv_to_rgb(p["h"], p["s"], 1.0)
+        for i in range(sl.h):
+            f = 1 - i / sl.h
+            pygame.draw.line(self.s, (int(r * 255 * f), int(g * 255 * f), int(b * 255 * f)), (sl.x, sl.y + i), (sl.right, sl.y + i))
+        pygame.draw.rect(self.s, fs.FG, sl, 2)
+        ky = int(sl.y + (1 - p["v"]) * sl.h)
+        pygame.draw.rect(self.s, fs.FG, (sl.x - 6, ky - 4, sl.w + 12, 8), border_radius=3)
+        self.text("BRIGHT", (sl.x - 14, sl.bottom + 6), 14, fs.MID)
+        # preview: new on top, old below
+        col = self.pick_color()
+        new = pygame.Rect(452, 62, 336, 150)
+        pygame.draw.rect(self.s, col, new, border_radius=10)
+        pygame.draw.rect(self.s, fs.FG, new, 2, border_radius=10)
+        old = pygame.Rect(452, 220, 336, 50)
+        pygame.draw.rect(self.s, p["orig"], old, border_radius=8)
+        pygame.draw.rect(self.s, fs.DIM, old, 2, border_radius=8)
+        self.text("was", (old.x + 10, old.y + 14), 18, (255, 255, 255) if luminance(p["orig"]) < 0.4 else (0, 0, 0))
+        self.text("#%02X%02X%02X" % col, (452, 284), 26)
+        self.text("drag the wheel, then brightness", (452, 324), 16, fs.DIM)
+        self.button((452, fs.H - 74, 160, 62), "CANCEL", self.wheel_back)
+        self.button((628, fs.H - 74, 160, 62), "DONE", self.wheel_done, fs.WARN)
+
+    def wheel_back(self):
+        self.mode = self.pick["back"]
+
+    def wheel_done(self):
+        col = list(self.pick_color())
+        slot = self.pick["slot"]
+        if slot == "outline":
+            self.set_theme(outline=col)
+        else:
+            st = self.state
+            tid = theme_id(st.get("theme", "wasteland"), st.get("dark", True))
+            st.setdefault("overrides", {}).setdefault(tid, {})[str(slot)] = col
+            fs.save_state(st)
+            self.set_theme()   # re-applies the theme with the new color
+        self.wheel_back()
 
     def draw(self):
         self.buttons = []
@@ -554,6 +747,8 @@ class App2(fs.App):
             x += w
 
     def click(self, pos):
+        if self.mode == "wheel" and self.wheel_touch(pos):
+            return
         if self.mode == "edit" and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
