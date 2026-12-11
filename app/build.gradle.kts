@@ -10,8 +10,10 @@ android {
         applicationId = "com.djbellanger.fieldstation"
         minSdk = 26
         targetSdk = 35
+        // versionName is the real version: bump it when you release (see CHANGELOG.md).
+        // versionCode keeps counting up with every CI build so each build installs over the last.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionName = "1.1.0"
     }
 
     val ks = rootProject.file("signing/fieldstation.jks")

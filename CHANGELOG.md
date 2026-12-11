@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes to the Field Station Pi app. The Android app is released separately as `v1.0.x` builds.
+All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.Z`, Android releases `android-vX.Y.Z`.
+
+## Android: unreleased (working toward 1.1.0)
+
+### Changed
+- Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
+- Pi-only and docs-only pushes no longer build an Android release (#19)
 
 ## Pi v2.1.0 (2026-12-10)
 

@@ -7,9 +7,9 @@ Both apps read and write the same **FieldNotes** folder, which Syncthing keeps i
 | App | Where | Releases |
 |---|---|---|
 | **Pi touchscreen app** | [`pi/`](pi/README.md) | tagged `pi-v2.x` |
-| **Android companion** | this page, below | tagged `v1.0.x` (APK) |
+| **Android companion** | this page, below | tagged `android-v1.x` (APK) |
 
-See the [changelog](CHANGELOG.md) for what's new on the Pi.
+See the [changelog](CHANGELOG.md) for what's new in both apps.
 
 ---
 
@@ -31,6 +31,6 @@ Open the [latest release](../../releases/latest) on your phone, tap `FieldStatio
 
 ## Build
 
-Every push to `main` builds the APK with GitHub Actions (`.github/workflows/build.yml`) and publishes it as a release. To build locally: `gradle assembleDebug` with JDK 17 and the Android SDK.
+Every push to `main` that touches the Android app builds the APK with GitHub Actions (`.github/workflows/build.yml`) and publishes it as a test pre-release (`android-vX.Y.Z-dev.N`). To publish a real release: set `versionName` in `app/build.gradle.kts`, add an `## Android vX.Y.Z (date)` section to the changelog, then run the workflow (Actions, Build APK, Run workflow). To build locally: `gradle assembleDebug` with JDK 17 and the Android SDK.
 
 The first build creates a personal sideloading key in `signing/`, so later updates install over the previous version. It is not a release key for any store.
