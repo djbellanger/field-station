@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Field Station launcher, v2.0.
+
+Runs the v1 app in field_station.py and adds five screens on top:
+  OPEN LOOPS   problem notes with no "Fix done" yet; tap one twice to check it off
+  CAPTURE PAD  jump straight to one prompt (Who/What/When/Where/Why/How)
+  SPIN         one small task picked for you, with a 10 minute timer
+  TODAY        your goal sheet: where you are in the day and what's next
+  STATUS       up/down lights for things on the network (Grove server, etc.)
+plus UPDATE, which pulls the newest code from GitHub and restarts.
+
+Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obsidian on the phone:
+  microtasks.md   one "- task" per line, mixed into SPIN
+  today.md        one "HH:MM thing" per line, for TODAY
+  status.txt      one "Name host port" per line, for STATUS
+"""
+import os, sys, re, time, random, socket, threading, datetime, subprocess
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import field_station as fs   # noqa: E402
+import pygame                # noqa: E402
+
+fs.VERSION = "2.0"
+REPO = os.path.dirname(HERE)
+SPIN_SECS = 10 * 60
+
+DEFAULTS = {
+    "microtasks.md": (
+        "# Micro tasks\n"
+        "One small thing per line, starting with \"- \". SPIN picks from these and your open loops.\n\n"
+        "- Put 5 things back where they belong\n"
+        "- Drink a glass of water\n"
+        "- Clear one surface\n"
+        "- Answer one message you've been putting off\n"
+        "- Write one line in a note about today\n"),
+    "today.md": (
+        "# Today\n"
+        "One line per block: HH:MM then what it is (24 hour time). Edit this on your phone.\n\n"
+        "07:00 Wake up, meds, water\n"
+        "07:30 Animals fed\n"
+        "08:00 Work\n"
+        "17:30 Home, eat\n"
+        "18:30 Project time\n"
+        "20:30 Wind down\n"
+        "22:30 Bed\n"),
+    "status.txt": (
+        "# STATUS checks: Name host port (lines starting with # are ignored)\n"
+        "Internet 1.1.1.1 53\n"
+        "Syncthing 127.0.0.1 22000\n"
+        "# Grove yourserver.example 7777\n"),
+}
+
+
+def setting(name):
+    folder = os.path.join(fs.NOTES, "settings")
+    path = os.path.join(folder, name)
+    if not os.path.exists(path):
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(DEFAULTS[name])
+    with open(path) as f:
+        return f.read()
+
+
+# ---------------------------------------------------------------- note data
+
+def note_files():
+    if not os.path.isdir(fs.NOTES):
+        return []
+    return sorted((f for f in os.listdir(fs.NOTES) if f.endswith(".md") and f[:4].isdigit()), reverse=True)
+
+
+def read_note(fname):
+    try:
+        with open(os.path.join(fs.NOTES, fname)) as f:
+            return f.read()
+    except Exception:
+        return ""
+
+
+def open_loops():
+    """Problem notes whose 'Fix done:' line is still empty. Newest first."""
+    out = []
+    for fn in note_files():
+        txt = read_note(fn)
+        m = re.search(r"^Fix done:[ \t]*(.*)$", txt, re.M)
+        if m and not m.group(1).strip():
+            title = txt.split("\n", 1)[0].lstrip("# ").strip() or fn[:-3]
+            where = re.search(r"^Where:[ \t]*(.*)$", txt, re.M)
+            out.append({"file": fn, "title": title, "where": where.group(1).strip() if where else "",
+                        "when": fn[5:10] if len(fn) > 10 else ""})
+    return out
+
+
+def mark_done(fname, how="done"):
+    path = os.path.join(fs.NOTES, fname)
+    txt = read_note(fname)
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    new = re.sub(r"^Fix done:[ \t]*$", f"Fix done: {how} {stamp}", txt, count=1, flags=re.M)
+    if new != txt:
+        with open(path, "w") as f:
+            f.write(new)
+        return True
+    return False
+
+
+def micro_tasks():
+    return [ln[2:].strip() for ln in setting("microtasks.md").splitlines() if ln.startswith("- ") and ln[2:].strip()]
+
+
+def today_blocks():
+    blocks = []
+    for ln in setting("today.md").splitlines():
+        m = re.match(r"^\s*(\d{1,2}):(\d{2})\s+(.+)$", ln)
+        if m:
+            blocks.append((int(m.group(1)) * 60 + int(m.group(2)), f"{int(m.group(1)):02d}:{m.group(2)}", m.group(3).strip()))
+    return sorted(blocks)
+
+
+def status_checks():
+    out = []
+    for ln in setting("status.txt").splitlines():
+        parts = ln.split()
+        if len(parts) >= 3 and not ln.lstrip().startswith("#") and parts[-1].isdigit():
+            out.append((" ".join(parts[:-2]), parts[-2], int(parts[-1])))
+    return out
+
+
+def probe(host, port):
+    t0 = time.time()
+    try:
+        with socket.create_connection((host, port), timeout=2):
+            return True, int((time.time() - t0) * 1000)
+    except Exception:
+        return False, None
+
+
+# ---------------------------------------------------------------- new screens
+
+class App2(fs.App):
+    def __init__(self, screen):
+        super().__init__(screen)
+        self.loops, self.loop_page = [], 0
+        self.spin = None            # {"text", "file" or None, "t0"}
+        self.stat = {}              # name -> (ok, ms)
+        self.stat_t = 0
+        self.updating = False
+
+    # ----- home: 10 tiles in two rows
+    def draw_home(self):
+        loops = len(open_loops())
+        self.header("FIELD STATION", datetime.datetime.now().strftime("%a %b %d  %H:%M"))
+        tiles = [
+            ("PROBLEM\nNOTE", lambda: self.open_note("problem")),
+            ("QUICK\nNOTE", lambda: self.open_note("quick")),
+            ("VOICE\nNOTE", lambda: self.open_note("quick", "voice")),
+            ("CAPTURE\nPAD", self.open_pad),
+            (f"OPEN\nLOOPS\n{loops}", self.open_loops),
+            ("SPIN", self.open_spin),
+            ("TODAY", self.open_today),
+            ("NOTE\nLOG", self.open_log),
+            ("STATUS", self.open_status),
+            ("SYSTEM", self.open_system),
+        ]
+        gap, cols = 10, 5
+        tw = (fs.W - 24 - gap * (cols - 1)) // cols
+        th = 172
+        for i, (label, cb) in enumerate(tiles):
+            x = 12 + (i % cols) * (tw + gap)
+            y = 56 + (i // cols) * (th + gap)
+            hot = label.startswith("OPEN") and loops
+            self.button((x, y, tw, th), label, cb, fs.WARN if hot else None, size=22)
+        if time.time() - getattr(self, "_sync_t", 0) > 10:
+            self._sync = "SYNC ON" if fs.run(["pgrep", "-x", "syncthing"]) else "SYNC OFF"
+            self._sync_t = time.time()
+        self.text(f"{self._sync}  |  voice {self.voice.status}  |  v{fs.VERSION}", (16, 446), 17, fs.MID)
+        self.button((fs.W - 316, 436, 148, 38), "UPDATE", self.update_app, size=18)
+        self.button((fs.W - 160, 436, 148, 38), "THEME", self.open_theme, size=18)
+
+    def footer_home(self, extra=()):
+        y = fs.H - 70
+        self.button((12, y, 170, 58), "< HOME", self.go_home)
+        x = fs.W - 12
+        for label, cb, col in reversed(extra):
+            x -= 170
+            self.button((x, y, 160, 58), label, cb, col)
+            x -= 10
+
+    # ----- OPEN LOOPS
+    def open_loops(self):
+        self.loops, self.loop_page = open_loops(), 0
+        self.mode = "loops"
+
+    def draw_loops(self):
+        per = 6
+        pages = max(1, (len(self.loops) + per - 1) // per)
+        self.loop_page = min(self.loop_page, pages - 1)
+        self.header("OPEN LOOPS", f"{len(self.loops)} open")
+        if not self.loops:
+            self.text("Nothing open. Every loop is closed.", (fs.W // 2, 190), 24, fs.MID, center=True)
+            self.text("Problem notes show up here until Fix done is filled.", (fs.W // 2, 230), 18, fs.DIM, center=True)
+        tw, th, gap = (fs.W - 34) // 2, 108, 10
+        for i, lp in enumerate(self.loops[self.loop_page * per:(self.loop_page + 1) * per]):
+            x = 12 + (i % 2) * (tw + gap)
+            y = 54 + (i // 2) * (th + gap)
+            armed = self.confirm and self.confirm[0] == "loop:" + lp["file"] and time.time() < self.confirm[1]
+            r = pygame.Rect(x, y, tw, th)
+            pygame.draw.rect(self.s, fs.WARN if armed else fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, r, 2, border_radius=8)
+            col = fs.BG if armed else fs.FG
+            lines = fs.wrap(lp["title"], fs.font(22), tw - 24)[:2]
+            for j, ln in enumerate(lines):
+                self.text(ln, (x + 12, y + 10 + j * 28), 22, col)
+            sub = "TAP AGAIN = DONE" if armed else " ".join(s for s in (lp["when"], lp["where"]) if s)
+            self.text(sub[:34], (x + 12, y + th - 30), 17, fs.BG if armed else fs.MID)
+            self.buttons.append((r, lambda f=lp["file"]: self.close_loop(f)))
+        self.footer_home([("PREV", lambda: self.loop_turn(-1, pages), None),
+                          ("NEXT", lambda: self.loop_turn(1, pages), None)])
+        self.text(f"{self.loop_page + 1}/{pages}", (200, fs.H - 52), 20, fs.MID)
+
+    def loop_turn(self, d, pages):
+        self.loop_page = max(0, min(pages - 1, self.loop_page + d))
+
+    def close_loop(self, fname):
+        if self.ask_confirm("loop:" + fname, "Tap it again to check it off"):
+            if mark_done(fname):
+                self.say("Closed. Nice.", None, 2)
+            self.loops = open_loops()
+
+    # ----- CAPTURE PAD
+    def open_pad(self):
+        self.mode = "pad"
+
+    def draw_pad(self):
+        self.header("CAPTURE PAD", "tap one, fill one")
+        pads = [("WHO", "who"), ("WHAT", "what"), ("WHEN", "started"),
+                ("WHERE", "where"), ("WHY", "why"), ("HOW", "fix_idea")]
+        tw, th, gap = (fs.W - 24 - 20) // 3, 150, 10
+        for i, (label, key) in enumerate(pads):
+            x = 12 + (i % 3) * (tw + gap)
+            y = 56 + (i // 3) * (th + gap)
+            self.button((x, y, tw, th), label, lambda k=key: self.pad_go(k), size=34)
+        self.footer_home()
+        self.text("Saves as a normal problem note.", (200, fs.H - 52), 18, fs.DIM)
+
+    def pad_go(self, key):
+        self.open_note("problem")
+        self.step = next(i for i, (k, _) in enumerate(fs.PROMPTS) if k == key)
+        self.keyboard = True
+
+    # ----- SPIN
+    def open_spin(self):
+        self.mode = "spin"
+        if not self.spin:
+            self.respin()
+
+    def respin(self):
+        pool = [{"text": t, "file": None} for t in micro_tasks()]
+        pool += [{"text": "Close: " + lp["title"], "file": lp["file"]} for lp in open_loops()]
+        cur = self.spin["text"] if self.spin else None
+        choices = [p for p in pool if p["text"] != cur] or pool
+        self.spin = dict(random.choice(choices), t0=None) if choices else None
+
+    def draw_spin(self):
+        self.header("SPIN", "one thing. that's it.")
+        if not self.spin:
+            self.text("No tasks yet. Add lines to microtasks.md", (fs.W // 2, 200), 22, fs.MID, center=True)
+            self.footer_home()
+            return
+        box = pygame.Rect(40, 64, fs.W - 80, 190)
+        pygame.draw.rect(self.s, fs.PANEL, box, border_radius=12)
+        pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, box, 3, border_radius=12)
+        lines = fs.wrap(self.spin["text"], fs.font(30), box.w - 40)[:4]
+        y = box.centery - len(lines) * 20
+        for ln in lines:
+            self.text(ln, (box.centerx, y), 30, center=True)
+            y += 40
+        t0 = self.spin["t0"]
+        if t0:
+            left = max(0, SPIN_SECS - int(time.time() - t0))
+            clock = f"{left // 60}:{left % 60:02d}"
+            col = fs.WARN if left == 0 else fs.FG
+            self.text("TIME'S UP. Done is better than perfect." if left == 0 else clock,
+                      (fs.W // 2, 274), 40 if left else 24, col, center=True)
+            pygame.draw.rect(self.s, fs.DIM, (40, 330, fs.W - 80, 10), border_radius=5)
+            pygame.draw.rect(self.s, col, (40, 330, int((fs.W - 80) * (1 - left / SPIN_SECS)), 10), border_radius=5)
+        else:
+            self.text("10 minutes. Start the clock when you start.", (fs.W // 2, 284), 20, fs.MID, center=True)
+        self.footer_home([("SKIP", self.respin, None),
+                          ("START" if not t0 else "RESTART", self.spin_start, None),
+                          ("DONE", self.spin_done, fs.WARN)])
+
+    def spin_start(self):
+        self.spin["t0"] = time.time()
+
+    def spin_done(self):
+        if self.spin.get("file"):
+            mark_done(self.spin["file"])
+        self.say("Done. That counts.", None, 2)
+        self.respin()
+
+    # ----- TODAY
+    def open_today(self):
+        self.mode = "today"
+
+    def draw_today(self):
+        now = datetime.datetime.now()
+        mins = now.hour * 60 + now.minute
+        blocks = today_blocks()
+        self.header("TODAY", now.strftime("%a %H:%M"))
+        if not blocks:
+            self.text("Add lines like '08:00 Work' to today.md", (fs.W // 2, 200), 22, fs.MID, center=True)
+            self.footer_home()
+            return
+        cur = max((i for i, b in enumerate(blocks) if b[0] <= mins), default=None)
+        nxt = (cur + 1) if cur is not None else 0
+        nxt = nxt if nxt < len(blocks) else None
+        self.text("NOW", (24, 58), 18, fs.MID)
+        self.text(blocks[cur][2] if cur is not None else "Before your day starts", (24, 80), 32)
+        if nxt is not None:
+            left = blocks[nxt][0] - mins
+            self.text(f"NEXT in {left // 60}h {left % 60}m: {blocks[nxt][2]}" if left >= 60 else
+                      f"NEXT in {left} min: {blocks[nxt][2]}", (24, 124), 22, fs.WARN)
+        else:
+            self.text("That's the last block. Finish line.", (24, 124), 22, fs.WARN)
+        top = max(0, (cur or 0) - 2)
+        for j, (m, hhmm, what) in enumerate(blocks[top:top + 6]):
+            i = top + j
+            y = 166 + j * 40
+            col = fs.FG if i == cur else (fs.DIM if cur is not None and i < cur else fs.MID)
+            if i == cur:
+                pygame.draw.rect(self.s, fs.PANEL, (12, y - 4, fs.W - 24, 36), border_radius=6)
+            self.text(hhmm, (24, y), 22, col)
+            self.text(what[:48], (120, y), 22, col)
+        self.footer_home()
+        self.text("Edit today.md on your phone.", (200, fs.H - 52), 18, fs.DIM)
+
+    # ----- STATUS
+    def open_status(self):
+        self.mode = "status"
+        self.stat_t = 0
+
+    def refresh_status(self):
+        def work():
+            res = {}
+            for name, host, port in status_checks():
+                res[name] = probe(host, port)
+            self.stat = res
+            self.dirty = True
+        self.stat_t = time.time()
+        threading.Thread(target=work, daemon=True).start()
+
+    def draw_status(self):
+        if time.time() - self.stat_t > 15:
+            self.refresh_status()
+        checks = status_checks()
+        self.header("STATUS", "checks every 15s")
+        if not checks:
+            self.text("Add lines like 'Grove host 7777' to status.txt", (fs.W // 2, 200), 22, fs.MID, center=True)
+        for i, (name, host, port) in enumerate(checks[:8]):
+            y = 60 + i * 44
+            ok, ms = self.stat.get(name, (None, None))
+            col = fs.MID if ok is None else (fs.FG if ok else fs.RED)
+            pygame.draw.circle(self.s, col, (34, y + 14), 10)
+            self.text(name, (58, y), 24)
+            self.text("checking" if ok is None else (f"UP {ms} ms" if ok else "DOWN"), (330, y + 2), 22, col)
+            self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
+        self.footer_home([("CHECK NOW", self.refresh_status, None)])
+
+    # ----- UPDATE
+    def update_app(self):
+        if self.updating:
+            return
+        self.updating = True
+        self.say("Checking GitHub...", fs.WARN, 30)
+
+        def work():
+            try:
+                old = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
+                r = subprocess.run(["git", "-C", REPO, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
+                new = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
+                if r.returncode != 0:
+                    fs.post("update", msg="Update failed. Check Wi-Fi.", restart=False)
+                elif old == new:
+                    fs.post("update", msg="Already up to date.", restart=False)
+                else:
+                    fs.post("update", msg="Updated. Restarting...", restart=True)
+            except Exception:
+                fs.post("update", msg="Update failed.", restart=False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def handle_user(self, e):
+        if e.kind == "update":
+            self.updating = False
+            self.say(e.msg, fs.WARN if not e.restart else None, 3)
+            if e.restart:
+                self.draw()
+                time.sleep(1.5)
+                pygame.quit()
+                os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+            return
+        super().handle_user(e)
+
+
+def main():
+    fs.App = App2
+    fs.main()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
