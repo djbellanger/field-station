@@ -7,7 +7,8 @@ Runs the v1 app in field_station.py and adds five screens on top:
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
   STATUS       up/down lights for things on the network (Grove server, etc.)
-plus UPDATE, which pulls the newest code from GitHub and restarts.
+plus DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
+and UPDATE, which pulls the newest code from GitHub and restarts.
 
 Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obsidian on the phone:
   microtasks.md   one "- task" per line, mixed into SPIN
@@ -21,7 +22,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0"
+fs.VERSION = "2.0.1"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -367,6 +368,28 @@ class App2(fs.App):
             self.text("checking" if ok is None else (f"UP {ms} ms" if ok else "DOWN"), (330, y + 2), 22, col)
             self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
         self.footer_home([("CHECK NOW", self.refresh_status, None)])
+
+    # ----- DELETE (note view)
+    def draw_view(self):
+        super().draw_view()
+        armed = self.confirm and self.confirm[0] == "delete" and time.time() < self.confirm[1]
+        self.button((204, fs.H - 70, 180, 58), "SURE?" if armed else "DELETE", self.delete_note, fs.RED, active=armed)
+
+    def delete_note(self):
+        if not self.ask_confirm("delete", "Tap DELETE again to remove this note"):
+            return
+        trash = os.path.join(fs.NOTES, ".trash")
+        os.makedirs(trash, exist_ok=True)
+        src = os.path.join(fs.NOTES, self.view_name)
+        dst = os.path.join(trash, self.view_name)
+        try:
+            if os.path.exists(dst):
+                dst = os.path.join(trash, f"{int(time.time())}_{self.view_name}")
+            os.replace(src, dst)
+            self.say("Deleted. Kept a copy in .trash", None, 3)
+        except Exception:
+            self.say("Couldn't delete that note", fs.RED, 4)
+        self.open_log()
 
     # ----- UPDATE
     def update_app(self):
