@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -35,6 +36,7 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCallback;
     boolean pageReady;
     String pendingOpen;
+    boolean pendingInstall;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -54,6 +56,9 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
+                // App-only screens live in their own files next to index.html
+                view.evaluateJavascript("(function(){var s=document.createElement('script');"
+                        + "s.src='update.js';document.body.appendChild(s)})()", null);
                 if (pendingOpen != null) {
                     js("window.nativeOpen && nativeOpen(" + JSONObject.quote(pendingOpen) + ")");
                     pendingOpen = null;
@@ -101,6 +106,39 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (pageReady) js("window.nativeResume && nativeResume()");
+        if (pendingInstall) {
+            if (getPackageManager().canRequestPackageInstalls()) installUpdate();
+            else {
+                pendingInstall = false;
+                js("window.onUpdateError && onUpdateError('Installs from Field Station are still off. Tap UPDATE to try again.')");
+            }
+        }
+    }
+
+    /** Opens Android's installer on the downloaded update. The first time, Android asks to allow installs from this app. */
+    void installUpdate() {
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            pendingInstall = true;
+            Toast.makeText(this, "Allow Field Station to install updates, then go back", Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException e) {
+                pendingInstall = false;
+                js("window.onUpdateError && onUpdateError('Open Settings and allow Field Station to install apps')");
+            }
+            return;
+        }
+        pendingInstall = false;
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(UpdateProvider.uri(), UpdateProvider.APK);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+            js("window.onUpdateReady && onUpdateReady()");
+        } catch (ActivityNotFoundException e) {
+            js("window.onUpdateError && onUpdateError('No installer found on this phone')");
+        }
     }
 
     @Override
@@ -267,6 +305,29 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, "No camera app found", Toast.LENGTH_LONG).show();
                 }
             });
+        }
+
+        @JavascriptInterface public String version() { return Updater.version(MainActivity.this); }
+
+        /** Answers through window.onUpdateInfo(info) because it needs the network. */
+        @JavascriptInterface public void checkUpdate(boolean includeTest) {
+            new Thread(() -> {
+                String info = Updater.check(MainActivity.this, includeTest);
+                js("window.onUpdateInfo && onUpdateInfo(" + info + ")");
+            }).start();
+        }
+
+        /** Downloads with window.onUpdateProgress(percent), then opens the installer. */
+        @JavascriptInterface public void downloadUpdate(String url) {
+            new Thread(() -> {
+                try {
+                    Updater.download(MainActivity.this, url,
+                            p -> js("window.onUpdateProgress && onUpdateProgress(" + p + ")"));
+                    runOnUiThread(MainActivity.this::installUpdate);
+                } catch (Exception e) {
+                    js("window.onUpdateError && onUpdateError(" + JSONObject.quote(Updater.friendly(e)) + ")");
+                }
+            }).start();
         }
 
         @JavascriptInterface public void toast(String msg) {
