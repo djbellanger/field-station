@@ -2,7 +2,7 @@
 """Field Station launcher, v2.0.
 
 Runs the v1 app in field_station.py and adds five screens on top:
-  OPEN LOOPS   problem notes with no "Fix done" yet; tap one twice to check it off
+  OPEN LOOPS   problem notes with no "Fix done" yet; checkbox to close, tap for details
   CAPTURE PAD  jump straight to one prompt (Who/What/When/Where/Why/How)
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.2"
+fs.VERSION = "2.0.3"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -148,6 +148,7 @@ class App2(fs.App):
         self.stat = {}              # name -> (ok, ms)
         self.stat_t = 0
         self.updating = False
+        self.undo = None
         self.kb_keys, self.held, self.sym, self.caps, self.shift_manual = [], None, False, False, False
         _get = pygame.event.get
 
@@ -221,29 +222,90 @@ class App2(fs.App):
         for i, lp in enumerate(self.loops[self.loop_page * per:(self.loop_page + 1) * per]):
             x = 12 + (i % 2) * (tw + gap)
             y = 54 + (i // 2) * (th + gap)
-            armed = self.confirm and self.confirm[0] == "loop:" + lp["file"] and time.time() < self.confirm[1]
             r = pygame.Rect(x, y, tw, th)
-            pygame.draw.rect(self.s, fs.WARN if armed else fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.PANEL, r, border_radius=8)
             pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, r, 2, border_radius=8)
-            col = fs.BG if armed else fs.FG
-            lines = fs.wrap(lp["title"], fs.font(22), tw - 24)[:2]
+            # checkbox: its own big tap zone on the left
+            zone = pygame.Rect(x, y, 70, th)
+            box = pygame.Rect(0, 0, 36, 36)
+            box.center = zone.center
+            pygame.draw.rect(self.s, fs.BG, box, border_radius=5)
+            pygame.draw.rect(self.s, fs.FG, box, 3, border_radius=5)
+            pygame.draw.line(self.s, fs.DIM, (x + 70, y + 12), (x + 70, y + th - 12), 1)
+            # text: tap to open details
+            lines = fs.wrap(lp["title"], fs.font(21), tw - 96)[:2]
             for j, ln in enumerate(lines):
-                self.text(ln, (x + 12, y + 10 + j * 28), 22, col)
-            sub = "TAP AGAIN = DONE" if armed else " ".join(s for s in (lp["when"], lp["where"]) if s)
-            self.text(sub[:34], (x + 12, y + th - 30), 17, fs.BG if armed else fs.MID)
-            self.buttons.append((r, lambda f=lp["file"]: self.close_loop(f)))
+                self.text(ln, (x + 82, y + 12 + j * 27), 21)
+            sub = " ".join(s for s in (lp["when"], lp["where"]) if s)
+            while fs.font(16).size(sub)[0] > tw - 96 and len(sub) > 4:
+                sub = sub[:-4] + "..."
+            self.text(sub, (x + 82, y + th - 28), 16, fs.MID)
+            self.buttons.append((r, lambda f=lp["file"]: self.open_loop_detail(f)))
+            self.buttons.append((zone, lambda f=lp["file"]: self.complete_loop(f, "loops")))
         self.footer_home([("PREV", lambda: self.loop_turn(-1, pages), None),
                           ("NEXT", lambda: self.loop_turn(1, pages), None)])
-        self.text(f"{self.loop_page + 1}/{pages}", (200, fs.H - 52), 20, fs.MID)
+        self.draw_undo()
+        if not self.undo_live():
+            self.text(f"{self.loop_page + 1}/{pages}", (200, fs.H - 52), 20, fs.MID)
 
     def loop_turn(self, d, pages):
         self.loop_page = max(0, min(pages - 1, self.loop_page + d))
 
-    def close_loop(self, fname):
-        if self.ask_confirm("loop:" + fname, "Tap it again to check it off"):
-            if mark_done(fname):
-                self.say("Closed. Nice.", None, 2)
-            self.loops = open_loops()
+    # completing a loop, with a few seconds to undo
+    def complete_loop(self, fname, back):
+        before = read_note(fname)
+        if mark_done(fname):
+            self.undo = (fname, before, time.time() + 5)
+            self.say("Checked off.", None, 1.5)
+        self.loops = open_loops()
+        self.mode = back
+
+    def undo_live(self):
+        return getattr(self, "undo", None) and time.time() < self.undo[2]
+
+    def draw_undo(self):
+        if self.undo_live():
+            self.button((200, fs.H - 70, 200, 58), "UNDO", self.do_undo, fs.WARN)
+
+    def do_undo(self):
+        fname, before, _ = self.undo
+        with open(os.path.join(fs.NOTES, fname), "w") as f:
+            f.write(before)
+        self.undo = None
+        self.loops = open_loops()
+        self.say("Reopened.", None, 1.5)
+
+    # detail panel
+    def open_loop_detail(self, fname):
+        self.loop_file = fname
+        self.loop_lines = fs.wrap(read_note(fname), fs.font(22), fs.W - 48)
+        self.loop_top = 0
+        self.mode = "loopdetail"
+
+    def draw_loopdetail(self):
+        title = (self.loop_lines[0].lstrip("# ") if self.loop_lines else "Loop")[:40]
+        self.header(title, "OPEN")
+        f = fs.font(22)
+        fit = (fs.H - 150) // f.get_linesize()
+        y = 56
+        for ln in self.loop_lines[1:][self.loop_top:self.loop_top + fit]:
+            label, sep, rest = ln.partition(": ")
+            if sep and (label in fs.LABEL.values() or label == "Noticed"):
+                w = self.text(label + ":", (24, y), 22, fs.MID)
+                self.text(rest, (24 + w + 10, y), 22)
+            else:
+                self.text(ln, (24, y), 22)
+            y += f.get_linesize()
+        n = len(self.loop_lines) - 1
+        y = fs.H - 70
+        self.button((12, y, 170, 58), "< LOOPS", self.open_loops)
+        self.button((192, y, 120, 58), "UP", lambda: self.loop_scroll(-fit, n))
+        self.button((322, y, 120, 58), "DOWN", lambda: self.loop_scroll(fit, n))
+        self.button((fs.W - 292, y, 280, 58), "MARK COMPLETE", lambda: self.complete_loop(self.loop_file, "loops"),
+                    fs.WARN, size=22)
+
+    def loop_scroll(self, d, n):
+        self.loop_top = max(0, min(max(0, n - 3), self.loop_top + d))
 
     # ----- CAPTURE PAD
     def open_pad(self):
