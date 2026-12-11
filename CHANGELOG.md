@@ -4,7 +4,12 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 
 ## Android: unreleased (working toward 1.1.0)
 
+### Added
+- UPDATE button on the Setup tab: checks GitHub for the newest Android build, downloads it in the app and opens Android's installer (one tap). A quiet check runs at most once a day and puts a dot on the Setup tab when an update is waiting. "Test builds" switch picks work-in-progress builds or finished releases only (#30)
+- App version shown on the Setup tab (#21)
+
 ### Changed
+- The Folder tab is now called Setup
 - Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
 - Pi-only and docs-only pushes no longer build an Android release (#19)
 

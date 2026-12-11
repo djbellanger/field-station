@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -43,6 +44,12 @@
             android:name=".TodoService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="com.djbellanger.fieldstation.update"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <provider
             android:name=".PhotoProvider"
