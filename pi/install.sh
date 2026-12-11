@@ -15,6 +15,7 @@ cat > "$OLD" <<PY
 import os, sys
 os.execv(sys.executable, [sys.executable, "$NEW"] + sys.argv[1:])
 PY
-chmod +x "$OLD" "$NEW"
+chmod +x "$OLD"
+git -C "$HOME/field-station" config core.fileMode false
 echo "Switched: $OLD now starts $NEW"
 echo "Backup: $OLD.bak"

@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.3"
+fs.VERSION = "2.0.4"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -589,11 +589,14 @@ class App2(fs.App):
 
         def work():
             try:
+                fs.run(["git", "-C", REPO, "config", "core.fileMode", "false"])   # ignore chmod-only changes
                 old = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
                 r = subprocess.run(["git", "-C", REPO, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
                 new = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
                 if r.returncode != 0:
-                    fs.post("update", msg="Update failed. Check Wi-Fi.", restart=False)
+                    err = (r.stderr.strip().splitlines() or ["unknown error"])[-1][:38]
+                    offline = "resolve host" in r.stderr or "unable to access" in r.stderr
+                    fs.post("update", msg="No internet. Check Wi-Fi." if offline else "Update failed: " + err, restart=False)
                 elif old == new:
                     fs.post("update", msg="Already up to date.", restart=False)
                 else:
