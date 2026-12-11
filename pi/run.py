@@ -7,7 +7,8 @@ Runs the v1 app in field_station.py and adds five screens on top:
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
   STATUS       up/down lights for things on the network (Grove server, etc.)
-plus DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
+plus a phone-style keyboard (hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps),
+DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
 and UPDATE, which pulls the newest code from GitHub and restarts.
 
 Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obsidian on the phone:
@@ -22,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.0.1"
+fs.VERSION = "2.0.2"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -147,6 +148,21 @@ class App2(fs.App):
         self.stat = {}              # name -> (ok, ms)
         self.stat_t = 0
         self.updating = False
+        self.kb_keys, self.held, self.sym, self.caps, self.shift_manual = [], None, False, False, False
+        _get = pygame.event.get
+
+        def get(*a, **k):
+            # A release is handled on the next poll, after the loop has handled the press from the same batch.
+            if self._release_pending:
+                self._release_pending = False
+                self.kb_release()
+            ev = _get(*a, **k)
+            if any(e.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) for e in ev):
+                self._release_pending = True
+            self.kb_repeat()
+            return ev
+        self._release_pending = False
+        pygame.event.get = get
 
     # ----- home: 10 tiles in two rows
     def draw_home(self):
@@ -368,6 +384,117 @@ class App2(fs.App):
             self.text("checking" if ok is None else (f"UP {ms} ms" if ok else "DOWN"), (330, y + 2), 22, col)
             self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
         self.footer_home([("CHECK NOW", self.refresh_status, None)])
+
+    # ----- PHONE-STYLE KEYBOARD
+    ROWS = [("qwertyuiop", "1234567890"), ("asdfghjkl", "@#&*-+=()"), ("zxcvbnm", "_$\"':;/")]
+    SYM = ["1234567890", "@#$_&-+()/", "*\"':;!?%"]
+
+    def want_caps(self):
+        t = self.current_text().rstrip(" ")
+        return t == "" or t.endswith((".", "?", "!", "\n"))
+
+    def draw_keyboard(self):
+        y0 = fs.H - fs.KB_H
+        pygame.draw.rect(self.s, fs.BG, (0, y0, fs.W, fs.KB_H))
+        if not self.caps and not self.shift_manual:
+            self.shift = self.want_caps()
+        self.kb_keys = []
+        kh, gap, unit = 50, 4, (fs.W - 8) // 10
+        held = self.held[0] if self.held else None
+
+        def key(x, y, w, kind, val, label, alt=""):
+            r = pygame.Rect(x + 2, y, w - gap, kh)
+            on = held is not None and held[1:] == (kind, val)
+            hot = kind == "shift" and (self.shift or self.caps)
+            pygame.draw.rect(self.s, fs.MID if (on or hot) else fs.PANEL, r, border_radius=7)
+            pygame.draw.rect(self.s, fs.OUTLINE or fs.DIM, r, 1, border_radius=7)
+            col = fs.BG if (on or hot) else fs.FG
+            if alt:
+                self.text(alt, (r.x + 5, r.y + 2), 13, fs.BG if on else fs.MID)
+            img = fs.font(22).render(label, True, col)
+            self.s.blit(img, (r.centerx - img.get_width() // 2, r.centery - img.get_height() // 2 + (4 if alt else 0)))
+            self.kb_keys.append((r, kind, val, alt))
+
+        rows = [(r, "") for r in self.SYM] if self.sym else self.ROWS
+        for i, (chars, alts) in enumerate(rows):
+            y = y0 + 4 + i * (kh + gap)
+            x = 4
+            if i == 1 and len(chars) < 10:
+                x += (10 - len(chars)) * unit // 2
+            if i == 2:
+                key(4, y, int(unit * 1.5), "shift", None, "CAPS" if self.caps else "SHIFT")
+                x = 4 + int(unit * 1.5)
+            for j, ch in enumerate(chars):
+                lab = ch.upper() if (self.shift and not self.sym) else ch
+                key(x + j * unit, y, unit, "char", ch, lab, alts[j] if alts else "")
+            if i == 2:
+                dx = x + len(chars) * unit
+                key(dx, y, fs.W - 4 - dx, "del", None, "DEL <")
+        y = y0 + 4 + 3 * (kh + gap)
+        enter = "ENTER" if self.kind == "quick" else "NEXT"
+        row = [(int(unit * 1.5), "sym", None, "ABC" if self.sym else "123"), (unit, "char", ",", ","),
+               (unit * 5, "char", " ", "SPACE"), (unit, "char", ".", "."), (0, "enter", None, enter)]
+        x = 4
+        for w, kind, val, lab in row:
+            w = w or (fs.W - 4 - x)
+            key(x, y, w, kind, val, lab)
+            x += w
+
+    def click(self, pos):
+        if self.mode == "edit" and self.keyboard:
+            for r, kind, val, alt in self.kb_keys:
+                if r.collidepoint(pos):
+                    self.held = ((time.time(), kind, val), alt, time.time())
+                    if kind == "del":
+                        self.key_press("BACK")
+                    self.dirty = True
+                    return
+        super().click(pos)
+
+    def kb_type(self, ch):
+        self.key_press(ch)
+        if self.caps:
+            self.shift = True
+        self.shift_manual = False
+
+    def kb_release(self):
+        if not self.held:
+            return
+        (t0, kind, val), alt, _ = self.held
+        self.held = None
+        long = time.time() - t0 > 0.45
+        if kind == "char":
+            self.kb_type(alt if (long and alt) else val)
+        elif kind == "shift":
+            if self.caps:
+                self.caps, self.shift, self.shift_manual = False, False, True
+            elif self.shift and time.time() - getattr(self, "_shift_t", 0) < 0.4:
+                self.caps = True
+            else:
+                self.shift, self.shift_manual = not self.shift, True
+            self._shift_t = time.time()
+        elif kind == "sym":
+            self.sym = not self.sym
+        elif kind == "enter":
+            self.key_press("ENTER")
+        self.dirty = True
+
+    def kb_repeat(self):
+        """Holding DEL repeats: letters first, then whole words after 1.5 s."""
+        if not self.held or self.held[0][1] != "del" or self.mode != "edit":
+            return
+        (t0, _, _), alt, last = self.held
+        now = time.time()
+        if now - t0 < 0.45 or now - last < (0.06 if now - t0 < 1.5 else 0.18):
+            return
+        t = self.current_text()
+        if now - t0 >= 1.5:
+            t = re.sub(r"\S*\s*$", "", t) if not t.endswith(" ") else re.sub(r"\s*\S*\s*$", "", t)
+            self.set_text(t)
+        else:
+            self.key_press("BACK")
+        self.held = (self.held[0], alt, now)
+        self.dirty = True
 
     # ----- DELETE (note view)
     def draw_view(self):
