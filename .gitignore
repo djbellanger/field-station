@@ -5,3 +5,5 @@ local.properties
 signing/fieldstation.jks
 *.iml
 .idea/
+
+__pycache__/

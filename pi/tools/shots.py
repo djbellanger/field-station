@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Render every Pi screen to PNG, headless, with sample notes. Used by CI (#7).
+
+    python3 pi/tools/shots.py OUTDIR
+
+Uses a throwaway FieldNotes folder (never your real one) and no network.
+Exits with an error if any screen fails to draw.
+"""
+import os
+import sys
+import tempfile
+import time
+import traceback
+
+OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "shots")
+HOME = tempfile.mkdtemp(prefix="fs-shots-")
+os.environ["HOME"] = HOME                    # field_station builds ~/FieldNotes from HOME at import
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import pygame          # noqa: E402
+import run             # noqa: E402  (imports field_station as fs and adds the v2 screens)
+
+fs = run.fs
+
+NOTES = {
+    "2026-12-12_0900_car-low-beams.md": (
+        "# Car low beams\nNoticed: 2026-12-12 09:00\nWho: me\nWhat: Low beams out on both sides\n"
+        "Started: last week\nWhere: driveway\nWhy: can't drive at night\nFix idea: new bulbs\nFix done: \nTags: car\n"),
+    "2026-12-13_0730_dock-4-belt.md": (
+        "# Dock 4 belt squeal\nNoticed: 2026-12-13 07:30\nWho: dock team\nWhat: Belt squeals under load\n"
+        "Started: this morning\nWhere: dock 4 conveyor\nWhy: noise, maybe bearing\nFix idea: check tension\n"
+        "Fix done: \nTags: conveyor, sensor\n\nPhotos:\n![](photos/belt.jpg)\n"),
+    "2026-12-11_1400_sensor.md": (
+        "# Sensor 12 dirty\nNoticed: 2026-12-11 14:00\nWho: \nWhat: Photo eye blocked\nStarted: \nWhere: lane 2\n"
+        "Why: false jams\nFix idea: clean lens\nFix done: done 2026-12-11 14:20\nTags: sensor\n"),
+    "2026-12-10_0700_milk.md": "# Buy milk\nNoticed: 2026-12-10 07:00\n\nBuy milk and cat food on the way home\n",
+}
+
+
+def setup():
+    os.makedirs(fs.NOTES, exist_ok=True)
+    for name, text in NOTES.items():
+        with open(os.path.join(fs.NOTES, name), "w") as f:
+            f.write(text)
+    for name in run.DEFAULTS:
+        run.setting(name)                   # writes the default settings files
+    run.probe = lambda host, port: (host != "10.9.9.9", 12)   # no network in CI
+
+
+def main():
+    setup()
+    pygame.init()
+    screen = pygame.display.set_mode((fs.W, fs.H))
+    app = run.App2(screen)
+    open_loop = "2026-12-13_0730_dock-4-belt.md"
+
+    def spin_running():
+        app.open_spin()
+        app.spin_start()
+        app.spin["t0"] = time.time() - 125
+
+    def status_ready():
+        app.open_status()
+        app.stat = {n: run.probe(h, p) for n, h, p in run.status_checks()}
+        app.stat_t = time.time()
+
+    steps = [
+        ("home", app.go_home),
+        ("problem", lambda: app.open_note("problem")),
+        ("problem_kb", lambda: (app.set_text("Conveyor 3 jam sensor"), app.toggle_kb())),
+        ("quick", lambda: (app.open_note("quick"), app.set_text("Belt squeal near dock 4"))),
+        ("log", app.open_log),
+        ("view", lambda: app.open_view(open_loop)),
+        ("loops", app.open_loops),
+        ("loop_detail", lambda: app.open_loop_detail(open_loop)),
+        ("pad", app.open_pad),
+        ("spin", lambda: (setattr(app, "spin", None), app.open_spin())),
+        ("spin_running", spin_running),
+        ("today", app.open_today),
+        ("status", status_ready),
+        ("system", app.open_system),
+        ("theme", app.open_theme),
+        ("wheel", lambda: app.open_wheel(2, fs.FG, "theme")),
+        ("cyber_home", lambda: (app.set_theme("cyber"), app.go_home())),
+        ("medic_light_problem", lambda: (app.set_theme("medic", False), app.open_note("problem"))),
+        ("night_loops", lambda: (app.set_theme("night", True), app.open_loops())),
+        ("reset_home", lambda: (app.set_theme("wasteland", True, None), app.go_home())),
+    ]
+    os.makedirs(OUT, exist_ok=True)
+    failed = []
+    for name, act in steps:
+        try:
+            app.keyboard = False             # problem_kb turns it back on with toggle_kb()
+            act()
+            app.draw()
+            pygame.image.save(app.s, os.path.join(OUT, name + ".png"))
+            print("ok  ", name)
+        except Exception:
+            failed.append(name)
+            print("FAIL", name)
+            traceback.print_exc()
+    pygame.quit()
+    print(f"{len(steps) - len(failed)} of {len(steps)} screens rendered to {OUT}")
+    if failed:
+        print("Failed:", ", ".join(failed))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
