@@ -202,6 +202,11 @@ def block_days(what):
     return (days or set(DAYS)), m.group(2).strip()
 
 
+def strip_remind(what):
+    """'Work !10' -> 'Work'. The phone's reminder marker (!now, !5, !10...) isn't shown on the Pi."""
+    return re.sub(r"\s*!(now|\d{1,3})$", "", what).strip()
+
+
 def today_blocks(day=None):
     """Blocks for one day (3-letter name, default today), as (minutes, 'HH:MM', what), sorted by time."""
     day = day or DAYS[datetime.datetime.now().weekday()]
@@ -209,7 +214,7 @@ def today_blocks(day=None):
     for ln in setting("today.md").splitlines():
         m = re.match(r"^\s*(\d{1,2}):(\d{2})\s+(.+)$", ln)
         if m:
-            days, what = block_days(m.group(3).strip())
+            days, what = block_days(strip_remind(m.group(3).strip()))
             if day in days and what:
                 blocks.append((int(m.group(1)) * 60 + int(m.group(2)), f"{int(m.group(1)):02d}:{m.group(2)}", what))
     return sorted(blocks)
