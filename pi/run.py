@@ -892,9 +892,17 @@ class App2(fs.App):
         def work():
             try:
                 fs.run(["git", "-C", REPO, "config", "core.fileMode", "false"])   # ignore chmod-only changes
+                # Python rewrites its cache files; drop those local changes so they can't block the pull
+                fs.run(["git", "-C", REPO, "checkout", "--", "pi/__pycache__"])
                 old = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
                 r = subprocess.run(["git", "-C", REPO, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
                 new = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
+                try:   # full result, readable on the phone: FieldNotes/settings/update-log.txt
+                    with open(os.path.join(fs.NOTES, "settings", "update-log.txt"), "w") as f:
+                        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}  exit {r.returncode}\n"
+                                f"before {old[:7]}  after {new[:7]}\n\n{r.stdout}\n{r.stderr}")
+                except OSError:
+                    pass
                 if r.returncode != 0:
                     err = (r.stderr.strip().splitlines() or ["unknown error"])[-1][:38]
                     offline = "resolve host" in r.stderr or "unable to access" in r.stderr
