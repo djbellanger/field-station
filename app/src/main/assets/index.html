@@ -15,7 +15,7 @@
 :root{color-scheme:dark;--bg:#050b06;--panel:#0b1a0e;--line:#1d4a2a;--ink:#7dffaa;--dim:#3d9a60;--amber:#ffc24a;--red:#ff6a55;--glow:0 0 12px #50ff8c33;--head:VT323,monospace;--body:"IBM Plex Mono",ui-monospace,monospace;--on:#000}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);overflow-x:clip;padding-bottom:84px}
-body.scan{background-image:repeating-linear-gradient(0deg,#0000 0 3px,#00000040 3px 4px)}
+body.scan{background-image:repeating-linear-gradient(0deg,#0000 0 3px,rgba(0,0,0,var(--scan-a,.25)) 3px 4px)}
 h1,h2,.big{font-family:var(--head);font-weight:400;line-height:1.05;margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
 button{min-height:44px;border:2px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;cursor:pointer}
@@ -149,7 +149,7 @@ pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padd
   <div class="block" style="margin-top:0"><h2>Theme</h2><div class="themes" id="themes"></div></div>
   <div class="toggle"><button id="b-dark" style="flex:1"></button><button id="b-reset" style="flex:1">Reset to Wasteland</button></div>
   <div class="block"><h2>Outline colour</h2><div class="outl" id="outl"></div></div>
-  <p class="hint">Saved in this browser. The Pi has the same ten themes under THEME on its home screen.</p>
+  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same ten themes under THEME.</p>
 </section>
 
 <style>
@@ -384,20 +384,27 @@ const THEMES=[
 const OUTL=[["Auto",null],["Green","#50ff8c"],["Cyan","#00dcff"],["Pink","#ff46c8"],["Amber","#ffb000"],["White","#ebebeb"],["Red","#ff463c"],["Blue","#3c78ff"]];
 let look=ls.get("fs_look",{theme:"wasteland",dark:true,outline:null});
 function applyLook(){
-  const t=THEMES.find(x=>x[0]===look.theme)||THEMES[0];const p=(look.dark?t[3]:t[4]).map(H);const r=document.documentElement.style;
+  const t=THEMES.find(x=>x[0]===look.theme)||THEMES[0];const ov=(window.FSTheme&&FSTheme.overrides(look))||{};
+  const p=(look.dark?t[3]:t[4]).map((c,i)=>H(ov[i]||c));const r=document.documentElement.style;
   r.setProperty("--bg",p[0]);r.setProperty("--panel",p[1]);r.setProperty("--ink",p[2]);r.setProperty("--dim",p[3]);
   r.setProperty("--line",look.outline||p[4]);r.setProperty("--amber",p[5]);r.setProperty("--red",p[6]);
   r.setProperty("--glow",look.dark?`0 0 12px ${p[2]}33`:"0 1px 3px #0002");r.setProperty("--head",t[6]);
   r.setProperty("--body",t[7]?"'IBM Plex Sans',system-ui,sans-serif":"'IBM Plex Mono',ui-monospace,monospace");
-  document.documentElement.style.colorScheme=look.dark?"dark":"light";document.body.classList.toggle("scan",!!(t[5]&&look.dark));
+  const sa=window.FSTheme?FSTheme.scanAlpha(t,look):(t[5]&&look.dark?.25:0);r.setProperty("--scan-a",sa);
+  document.documentElement.style.colorScheme=look.dark?"dark":"light";document.body.classList.toggle("scan",sa>0);
   ls.set("fs_look",look);
   try{if(FS.setLook)FS.setLook(look.theme,!!look.dark)}catch(e){}
+  if(window.FSTheme)FSTheme.changed(look,p);
 }
+// Hooks for theme.js (Android): read and replace the look, e.g. from the Pi's .state.json
+window.getLook=()=>JSON.parse(JSON.stringify(look));
+window.putLook=o=>{look=Object.assign({theme:"wasteland",dark:true,outline:null},o);applyLook();if(view==="style")renderStyle()};
 function renderStyle(){
   $("#themes").innerHTML=THEMES.map(t=>{const p=(look.dark?t[3]:t[4]).map(H);
     return `<button class="th${t[0]===look.theme?" sel":""}" data-theme-key="${t[0]}" style="background:${p[0]};color:${p[2]};border-color:${p[4]};font-family:${t[6].replace(/"/g,"'")}"><span><b>${t[1]}</b><br><small>${t[2]}</small></span><span class="sw">${p.slice(2).map(c=>`<i style="background:${c}"></i>`).join("")}</span></button>`}).join("");
   $("#outl").innerHTML=OUTL.map(([n,c])=>`<button aria-label="${n} outline" data-outl="${c||""}" class="${(look.outline||"")===(c||"")?"on":""}">${c?`<i style="background:${c}"></i>`:"Auto"}</button>`).join("");
   $("#b-dark").textContent="Dark mode: "+(look.dark?"on":"off");$("#b-dark").classList.toggle("on",look.dark);
+  if(window.FSTheme)FSTheme.renderStyle(look);
 }
 
 /* ---------- routing ---------- */

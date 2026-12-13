@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -247,6 +247,31 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setLook(String theme, boolean dark) {
             WidgetStyle.save(MainActivity.this, theme, dark);
             ProblemsWidget.refresh(MainActivity.this);
+        }
+
+        /** The Pi's FieldNotes/.state.json (theme sync, #26). Empty string if missing. */
+        @JavascriptInterface public String readState() {
+            String s = Notes.readRootFile(MainActivity.this, ".state.json");
+            return s == null ? "" : s;
+        }
+
+        @JavascriptInterface public boolean writeState(String text) {
+            return Notes.write(MainActivity.this, null, ".state.json", "application/octet-stream",
+                    text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        /** Exact colors on screen ("#rrggbb" x 7), so widgets match custom colors. Redraws every widget. */
+        @JavascriptInterface public void setWidgetColors(String csv) {
+            android.content.Context app = getApplicationContext();
+            String old = Notes.prefs(app).getString("colors", "");
+            if (csv.equals(old)) return;
+            WidgetStyle.saveColors(app, csv);
+            ProblemsWidget.refresh(app);
+            NextUpWidget.refresh(app);
+            TodayWidget.refresh(app);
+            TodoWidget.refresh(app);
+            DuoWidget.refresh(app);
+            QuickNoteWidget.refresh(app);
         }
 
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }

@@ -42,10 +42,27 @@ final class WidgetStyle {
     }
 
     static WidgetStyle get(Context c) {
+        // Custom colors from the app (synced with the Pi's .state.json), if set: "#rrggbb" x 7, comma separated
+        String custom = Notes.prefs(c).getString("colors", null);
+        if (custom != null) {
+            try {
+                String[] h = custom.split(",");
+                int[] p = new int[7];
+                for (int i = 0; i < 7; i++) p[i] = 0xFF000000 | Integer.parseInt(h[i].trim().substring(1), 16);
+                return new WidgetStyle(p);
+            } catch (Exception e) {
+                // fall back to the theme's own palette
+            }
+        }
         String theme = Notes.prefs(c).getString("theme", "wasteland");
         boolean dark = Notes.prefs(c).getBoolean("dark", true);
         int[] p = T.get(theme + (dark ? "_d" : "_l"));
         return new WidgetStyle(p != null ? p : T.get("wasteland_d"));
+    }
+
+    /** Saves the exact colors the app is showing (overrides and outline included), for the widgets. */
+    static void saveColors(Context c, String csv) {
+        Notes.prefs(c).edit().putString("colors", csv).apply();
     }
 
     /** Recolours a view's rounded background (Android 12+; older phones keep the default green). */

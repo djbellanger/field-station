@@ -145,6 +145,23 @@ public final class Notes {
         }
     }
 
+    /** Text of a file in the folder root (e.g. .state.json), or null if it's missing or unreadable. */
+    static String readRootFile(Context c, String name) {
+        Uri t = tree(c);
+        if (t == null || name == null || name.contains("/")) return null;
+        try {
+            String root = DocumentsContract.getTreeDocumentId(t);
+            for (Child k : children(c, t, root)) {
+                if (!k.dir && name.equals(k.name)) {
+                    return readText(c.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(t, k.id));
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return null;
+    }
+
     /** Moves a note into FieldNotes/.trash/ (same as the Pi): copy there first, then remove the original.
      *  If .trash already has that name, the copy gets a "<unix seconds>_" prefix, like the Pi. */
     static boolean trash(Context c, String name) {
