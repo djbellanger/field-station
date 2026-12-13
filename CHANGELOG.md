@@ -26,6 +26,14 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
 - Pi-only and docs-only pushes no longer build an Android release (#19)
 
+## Pi: unreleased (v2.2.0)
+
+### Removed
+- Dead camera code (the camera was cut on Dec 9). Notes with photos from the phone still show their photo lines. The app no longer looks for picamera2 (#5)
+
+### Fixed
+- A Python cache file was stored in git; the Pi rewrote it, which could make UPDATE fail. It is no longer tracked
+
 ## Pi v2.1.2 (2026-12-13)
 
 ### Changed
