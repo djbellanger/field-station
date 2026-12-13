@@ -83,5 +83,8 @@ nav .in{gap:4px}nav .in button{font-size:12.5px;padding:6px 2px;min-width:0}`;
   };
   setInterval(() => { if (!document.hidden && $("#v-today").classList.contains("show")) render() }, 30e3);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#v-today").classList.contains("show")) render() });
+  // Widget taps arrive as nativeOpen("today")
+  const baseOpen = window.nativeOpen;
+  window.nativeOpen = w => { if (w === "today") { show(); return } if (baseOpen) baseOpen(w) };
   if (location.hash === "#today") show();
 })();

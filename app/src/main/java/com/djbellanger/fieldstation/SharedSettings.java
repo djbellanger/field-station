@@ -64,6 +64,47 @@ public final class SharedSettings {
         return def;
     }
 
+    static final String[] DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    private static final java.util.regex.Pattern LINE = java.util.regex.Pattern.compile("^\\s*(\\d{1,2}):(\\d{2})\\s+(.+)$");
+    private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("^\\[([^\\]]*)\\]\\s*(.*)$");
+
+    /** One block of today.md: minutes since midnight, "HH:MM", and what it is. */
+    static final class Block {
+        final int min; final String time, what;
+        Block(int min, String time, String what) { this.min = min; this.time = time; this.what = what; }
+    }
+
+    /** Monday-first 3-letter name for a java.util.Calendar DAY_OF_WEEK value. */
+    static String dayName(int calendarDay) { return DAYS[(calendarDay + 5) % 7]; }
+
+    /** Blocks for one day, sorted by time. Same rules as pi/run.py today_blocks(day) and settings.js. */
+    static java.util.List<Block> todayBlocks(Context c, String day) {
+        java.util.List<Block> out = new java.util.ArrayList<>();
+        for (String ln : read(c, "today.md").split("\r?\n")) {
+            java.util.regex.Matcher m = LINE.matcher(ln);
+            if (!m.matches()) continue;
+            String what = m.group(3).trim();
+            boolean on = true;
+            java.util.regex.Matcher t = TAG.matcher(what);
+            if (t.matches()) {
+                java.util.Set<String> days = new java.util.HashSet<>();
+                for (String tok : t.group(1).split("[\\s,]+")) {
+                    if (tok.isEmpty()) continue;
+                    String d = tok.length() > 3 ? tok.substring(0, 3) : tok;
+                    d = d.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + d.substring(1).toLowerCase(java.util.Locale.ROOT);
+                    for (String x : DAYS) if (x.equals(d)) days.add(d);
+                }
+                on = days.isEmpty() || days.contains(day);
+                what = t.group(2).trim();
+            }
+            if (!on || what.isEmpty()) continue;
+            int h = Integer.parseInt(m.group(1));
+            out.add(new Block(h * 60 + Integer.parseInt(m.group(2)), String.format(java.util.Locale.ROOT, "%02d:%s", h, m.group(2)), what));
+        }
+        java.util.Collections.sort(out, (a, b) -> a.min != b.min ? Integer.compare(a.min, b.min) : a.what.compareTo(b.what));
+        return out;
+    }
+
     static boolean write(Context c, String name, String text) {
         if (!known(name) || text == null) return false;
         return Notes.write(c, DIR, name, "application/octet-stream", text.getBytes(StandardCharsets.UTF_8));
