@@ -8,15 +8,31 @@
 
   // Same rules as pi/run.py micro_tasks(), today_blocks(), status_checks()
   const read = name => FS.readSetting(name) || "";
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  // "[Mon Thu] Gym" -> {days: ["Mon","Thu"], what: "Gym"}. No tag, or no real days in it, means every day.
+  function blockDays(what) {
+    const m = what.match(/^\[([^\]]*)\]\s*(.*)$/);
+    if (!m) return {days: DAYS.slice(), what};
+    const want = new Set(m[1].split(/[\s,]+/).filter(Boolean)
+      .map(t => t.slice(0, 3).charAt(0).toUpperCase() + t.slice(1, 3).toLowerCase()));
+    const days = DAYS.filter(d => want.has(d));
+    return {days: days.length ? days : DAYS.slice(), what: m[2].trim()};
+  }
   window.FSSettings = {
     read,
     write: (name, text) => FS.writeSetting(name, text),
     microTasks: () => read("microtasks.md").split(/\r?\n/)
       .filter(l => l.startsWith("- ") && l.slice(2).trim()).map(l => l.slice(2).trim()),
-    todayBlocks: () => read("today.md").split(/\r?\n/).map(l => l.match(/^\s*(\d{1,2}):(\d{2})\s+(.+)$/))
-      .filter(Boolean)
-      .map(m => ({min: +m[1] * 60 + +m[2], time: String(+m[1]).padStart(2, "0") + ":" + m[2], what: m[3].trim()}))
-      .sort((a, b) => a.min - b.min || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0)),
+    DAYS,
+    blockDays,
+    // Blocks for one day (3-letter name, default today), sorted by time. Same as pi/run.py today_blocks(day).
+    todayBlocks: day => {
+      day = day || DAYS[(new Date().getDay() + 6) % 7];
+      return read("today.md").split(/\r?\n/).map(l => l.match(/^\s*(\d{1,2}):(\d{2})\s+(.+)$/)).filter(Boolean)
+        .map(m => ({m, ...blockDays(m[3].trim())})).filter(b => b.days.includes(day) && b.what)
+        .map(({m, what}) => ({min: +m[1] * 60 + +m[2], time: String(+m[1]).padStart(2, "0") + ":" + m[2], what}))
+        .sort((a, b) => a.min - b.min || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0));
+    },
     statusChecks: () => read("status.txt").split(/\r?\n/).map(l => ({l, p: l.trim().split(/\s+/)}))
       .filter(({l, p}) => p.length >= 3 && !l.trimStart().startsWith("#") && /^\d+$/.test(p[p.length - 1]))
       .map(({p}) => ({name: p.slice(0, -2).join(" "), host: p[p.length - 2], port: +p[p.length - 1]})),
