@@ -1,0 +1,43 @@
+name: Pi screens
+
+# Renders every Pi screen headless with sample notes (#7).
+# Fails if any screen throws an error. The PNGs are attached to the run as "pi-screens".
+on:
+  push:
+    paths:
+      - "pi/**"
+      - ".github/workflows/pi-shots.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pygame
+        run: pip install pygame
+
+      - name: Syntax check
+        run: python -m py_compile pi/field_station.py pi/run.py pi/tools/*.py
+
+      - name: Render every screen
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: python pi/tools/shots.py shots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-screens
+          path: shots/
+          if-no-files-found: warn

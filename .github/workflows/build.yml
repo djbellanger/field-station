@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - "pi/**"
       - "**.md"
+      - ".github/workflows/pi-shots.yml"
+      - ".gitignore"
   workflow_dispatch:
 
 permissions:
