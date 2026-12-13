@@ -58,12 +58,13 @@ public class MainActivity extends Activity {
                 pageReady = true;
                 // App-only screens live in their own files next to index.html
                 // Loaded in this order (async=false keeps it): each file needs the ones before it
-                view.evaluateJavascript("['update.js','settings.js','today.js','schedule.js'].forEach(function(f){"
-                        + "var s=document.createElement('script');s.src=f;s.async=false;document.body.appendChild(s)})", null);
-                if (pendingOpen != null) {
-                    js("window.nativeOpen && nativeOpen(" + JSONObject.quote(pendingOpen) + ")");
-                    pendingOpen = null;
-                }
+                // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
+                String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
+                pendingOpen = null;
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js'];"
+                        + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
+                        + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
+                        + "document.body.appendChild(s)})})(" + open + ")", null);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -254,7 +255,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String readSetting(String name) { return SharedSettings.read(MainActivity.this, name); }
 
         @JavascriptInterface public boolean writeSetting(String name, String text) {
-            return SharedSettings.write(MainActivity.this, name, text);
+            boolean ok = SharedSettings.write(MainActivity.this, name, text);
+            if (ok && "today.md".equals(name)) TodayWidget.refresh(MainActivity.this);
+            return ok;
         }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {
