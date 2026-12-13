@@ -2,6 +2,13 @@
 
 All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.Z`, Android releases `android-vX.Y.Z`.
 
+## Android: unreleased (v1.2.0)
+
+### Added
+- Schedule reminders: in the schedule editor, **Remind me** Off / Start / 5 / 10 / 15 min before. The phone shows "Now: Gym" or "In 10 min: Work" on the block's days; tap it to open Today. Asks once for notification permission. Saved in `today.md` as `!now` or `!10` at the end of the line, so you can also type it in Obsidian. The Today tab, the widgets and the Pi hide the marker (#34)
+- Reminders: ON / QUIET switch on the schedule list (phone only) (#34)
+- Reminders keep working with the app closed, after a restart and after an app update. Blocks changed on the Pi are picked up within 30 minutes, or right away when you open the app (#34)
+
 ## Android v1.1.0 (2026-12-13)
 
 ### Added

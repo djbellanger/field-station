@@ -68,10 +68,15 @@ public final class SharedSettings {
     private static final java.util.regex.Pattern LINE = java.util.regex.Pattern.compile("^\\s*(\\d{1,2}):(\\d{2})\\s+(.+)$");
     private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile("^\\[([^\\]]*)\\]\\s*(.*)$");
 
-    /** One block of today.md: minutes since midnight, "HH:MM", and what it is. */
+    private static final java.util.regex.Pattern REMIND = java.util.regex.Pattern.compile("\\s*!(now|\\d{1,3})$");
+
+    /** One block of today.md: minutes since midnight, "HH:MM", what it is, and its reminder
+     *  (minutes before the block, 0 = at start, -1 = none; from a "!now" or "!10" at the end of the line, #34). */
     static final class Block {
-        final int min; final String time, what;
-        Block(int min, String time, String what) { this.min = min; this.time = time; this.what = what; }
+        final int min, remind; final String time, what;
+        Block(int min, String time, String what, int remind) {
+            this.min = min; this.time = time; this.what = what; this.remind = remind;
+        }
     }
 
     /** Monday-first 3-letter name for a java.util.Calendar DAY_OF_WEEK value. */
@@ -97,9 +102,15 @@ public final class SharedSettings {
                 on = days.isEmpty() || days.contains(day);
                 what = t.group(2).trim();
             }
+            int remind = -1;
+            java.util.regex.Matcher r = REMIND.matcher(what);
+            if (r.find()) {
+                remind = "now".equals(r.group(1)) ? 0 : Integer.parseInt(r.group(1));
+                what = what.substring(0, r.start()).trim();
+            }
             if (!on || what.isEmpty()) continue;
             int h = Integer.parseInt(m.group(1));
-            out.add(new Block(h * 60 + Integer.parseInt(m.group(2)), String.format(java.util.Locale.ROOT, "%02d:%s", h, m.group(2)), what));
+            out.add(new Block(h * 60 + Integer.parseInt(m.group(2)), String.format(java.util.Locale.ROOT, "%02d:%s", h, m.group(2)), what, remind));
         }
         java.util.Collections.sort(out, (a, b) -> a.min != b.min ? Integer.compare(a.min, b.min) : a.what.compareTo(b.what));
         return out;
