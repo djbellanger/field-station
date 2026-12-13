@@ -303,8 +303,9 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Moves the note to FieldNotes/.trash/ (recoverable), same as the Pi. Photos stay where they are. */
         @JavascriptInterface public boolean deleteNote(String name) {
-            boolean ok = Notes.delete(MainActivity.this, null, name);
+            boolean ok = Notes.trash(MainActivity.this, name);
             if (ok) ProblemsWidget.refresh(MainActivity.this);
             return ok;
         }

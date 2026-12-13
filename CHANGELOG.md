@@ -16,6 +16,8 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - App version shown on the Setup tab (#21)
 
 ### Changed
+- Delete moves the note to `FieldNotes/.trash/` instead of erasing it, same as the Pi, so it can be recovered. Photos stay in place (#28)
+- Notes filters show counts, e.g. Open (4) · Done (1) · All (5), updated with search, check-off and delete (#28)
 - The Folder tab is now called Setup
 - Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
 - Pi-only and docs-only pushes no longer build an Android release (#19)
