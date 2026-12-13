@@ -28,10 +28,20 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 
 ## Pi: unreleased (v2.2.0)
 
+### Added
+- SETTINGS screen (from SYSTEM or THEME). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
+- Spin timer length: 5, 10, 15 or 25 minutes, set in SETTINGS (#4)
+- When a Spin timer ends, the screen edge flashes for 10 seconds, on whatever screen you're on (#4)
+
+### Changed
+- SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
+
 ### Removed
 - Dead camera code (the camera was cut on Dec 9). Notes with photos from the phone still show their photo lines. The app no longer looks for picamera2 (#5)
 
 ### Fixed
+- The last color swatch on THEME (ALERT) ran off the right edge of the screen
+- NOTE LOG: dates no longer get cut off, and the page number no longer sits under PREV
 - A Python cache file was stored in git; the Pi rewrote it, which could make UPDATE fail. It is no longer tracked
 
 ## Pi v2.1.2 (2026-12-13)

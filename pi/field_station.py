@@ -115,9 +115,11 @@ LABEL = {"who": "Who", "what": "What", "started": "Started", "where": "Where",
 FONT_PATHS = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
               "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
 _fonts = {}
+TEXT_SCALE = 1.0   # set from the text size setting (S / M / L)
 
 
 def font(size):
+    size = max(8, round(size * TEXT_SCALE))
     if size not in _fonts:
         f = None
         for p in FONT_PATHS:
@@ -126,6 +128,11 @@ def font(size):
                 break
         _fonts[size] = f or pygame.font.Font(None, int(size * 1.35))
     return _fonts[size]
+
+
+def fixed_font(size):
+    """A font that ignores the text size setting, for labels squeezed into small swatches."""
+    return font(size / TEXT_SCALE)
 
 
 def slug(text):
@@ -304,8 +311,13 @@ class App:
         r = pygame.Rect(rect)
         pygame.draw.rect(self.s, color if active else fill, r, border_radius=8)
         pygame.draw.rect(self.s, border, r, 2, border_radius=8)
-        f = font(size)
         lines = label.split("\n")
+        f = font(size)
+        # shrink the label until it fits inside the button (matters at text size L)
+        while size > 8 and (max(f.size(ln)[0] for ln in lines) > r.w - 12 or
+                            len(lines) * f.get_linesize() > r.h - 4):
+            size -= 1
+            f = font(size)
         total = len(lines) * f.get_linesize()
         y = r.centery - total // 2
         for ln in lines:
@@ -593,17 +605,18 @@ class App:
             r = pygame.Rect(12, y, W - 24, 58)
             pygame.draw.rect(self.s, PANEL, r, border_radius=8)
             pygame.draw.rect(self.s, OUTLINE or DIM, r, 2, border_radius=8)
+            ww = font(18).size(when)[0]
             f = font(22)
-            while f.size(label)[0] > W - 260 and len(label) > 4:
+            while f.size(label)[0] > W - 70 - ww and len(label) > 4:
                 label = label[:-2]
             self.text(label, (26, y + 15), 22)
-            self.text(when, (W - 210, y + 18), 18, MID)
+            self.text(when, (W - 26 - ww, y + 18), 18, MID)
             self.buttons.append((r, lambda f=fn: self.open_view(f)))
         y = H - 70
         self.button((12, y, 180, 58), "< HOME", self.go_home)
         self.button((W - 392, y, 180, 58), "PREV", lambda: self.page(-1, pages))
         self.button((W - 192, y, 180, 58), "NEXT", lambda: self.page(1, pages))
-        self.text(f"page {self.log_page + 1}/{pages}", (300, y + 18), 20, MID)
+        self.text(f"{self.log_page + 1}/{pages}", (300, y + 18), 20, MID, center=True)
 
     def page(self, d, pages):
         self.log_page = max(0, min(pages - 1, self.log_page + d))
@@ -668,10 +681,13 @@ class App:
             self.text(v[:40], (230, y), 22)
         y = H - 74
         bw = (W - 24 - 4 * 8) // 5
-        row = [("< HOME", self.go_home, None), ("THEME", self.open_theme, None), ("EXIT APP", self.exit_app, WARN),
+        row = [("< HOME", self.go_home, None), self.system_second() + (None,), ("EXIT APP", self.exit_app, WARN),
                ("REBOOT", self.reboot, WARN), ("POWER OFF", self.poweroff, RED)]
         for i, (label, cb, col) in enumerate(row):
             self.button((12 + i * (bw + 8), y, bw, 62), label, cb, col, size=20)
+
+    def system_second(self):
+        return ("THEME", self.open_theme)
 
     # ----- theme
     def open_theme(self):

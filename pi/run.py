@@ -25,7 +25,18 @@ import pygame                # noqa: E402
 
 fs.VERSION = "2.1.2"
 REPO = os.path.dirname(HERE)
-SPIN_SECS = 10 * 60
+TEXT_SIZES = {"S": 0.88, "M": 1.0, "L": 1.15}
+SPIN_MINS = (5, 10, 15, 25)
+
+
+def apply_prefs(state):
+    """Settings that aren't colors: text size scales every font."""
+    fs.TEXT_SCALE = TEXT_SIZES.get(state.get("text_size"), 1.0)
+
+
+def spin_mins(state):
+    m = state.get("spin_min")
+    return m if m in SPIN_MINS else 10
 
 DEFAULTS = {
     "microtasks.md": (
@@ -247,6 +258,7 @@ class App2(fs.App):
         self.kb_keys, self.held, self.sym, self.caps, self.shift_manual = [], None, False, False, False
         _state_seen[0] = state_mtime()
         self._state_t = 0
+        apply_prefs(self.state)
         _get = pygame.event.get
 
         def get(*a, **k):
@@ -460,21 +472,68 @@ class App2(fs.App):
             y += 40
         t0 = self.spin["t0"]
         if t0:
-            left = max(0, SPIN_SECS - int(time.time() - t0))
+            secs = self.spin["secs"]
+            left = max(0, secs - int(time.time() - t0))
             clock = f"{left // 60}:{left % 60:02d}"
             col = fs.WARN if left == 0 else fs.FG
             self.text("TIME'S UP. Done is better than perfect." if left == 0 else clock,
                       (fs.W // 2, 274), 40 if left else 24, col, center=True)
             pygame.draw.rect(self.s, fs.DIM, (40, 330, fs.W - 80, 10), border_radius=5)
-            pygame.draw.rect(self.s, col, (40, 330, int((fs.W - 80) * (1 - left / SPIN_SECS)), 10), border_radius=5)
+            pygame.draw.rect(self.s, col, (40, 330, int((fs.W - 80) * (1 - left / secs)), 10), border_radius=5)
         else:
-            self.text("10 minutes. Start the clock when you start.", (fs.W // 2, 284), 20, fs.MID, center=True)
+            self.text(f"{spin_mins(self.state)} minutes. Start the clock when you start.", (fs.W // 2, 284), 20, fs.MID,
+                      center=True)
         self.footer_home([("SKIP", self.respin, None),
                           ("START" if not t0 else "RESTART", self.spin_start, None),
                           ("DONE", self.spin_done, fs.WARN)])
 
     def spin_start(self):
         self.spin["t0"] = time.time()
+        self.spin["secs"] = spin_mins(self.state) * 60
+
+    def spin_flash(self):
+        """For 10 seconds after a Spin timer ends, flash a thick border on whatever screen is showing."""
+        sp = self.spin
+        if not sp or not sp.get("t0"):
+            return
+        over = time.time() - sp["t0"] - sp["secs"]
+        if 0 <= over < 10 and int(over * 2) % 2 == 0:
+            pygame.draw.rect(self.s, fs.WARN, (0, 0, fs.W, fs.H), 12)
+
+    # ----- SETTINGS
+    def open_settings(self):
+        self.mode = "settings"
+        self.dirty = True
+
+    def system_second(self):
+        return ("SETTINGS", self.open_settings)
+
+    def set_pref(self, key, val):
+        self.state[key] = val
+        fs.save_state(self.state)
+        apply_prefs(self.state)
+        self.dirty = True
+
+    def draw_settings(self):
+        st = self.state
+        self.header("SETTINGS")
+        self.text("TEXT SIZE", (16, 60), 20, fs.MID)
+        cur = st.get("text_size") if st.get("text_size") in TEXT_SIZES else "M"
+        bw = (fs.W - 24 - 2 * 10) // 3
+        for i, (k, name) in enumerate([("S", "SMALL"), ("M", "MEDIUM"), ("L", "LARGE")]):
+            self.button((12 + i * (bw + 10), 88, bw, 66), name, lambda k=k: self.set_pref("text_size", k),
+                        active=k == cur, size=24)
+        self.text("SPIN TIMER", (16, 172), 20, fs.MID)
+        cur = spin_mins(st)
+        bw = (fs.W - 24 - 3 * 10) // 4
+        for i, m in enumerate(SPIN_MINS):
+            self.button((12 + i * (bw + 10), 200, bw, 66), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
+                        active=m == cur, size=24)
+        self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
+        y = fs.H - 74
+        self.button((12, y, 200, 62), "< HOME", self.go_home)
+        self.button((224, y, 200, 62), "THEME", self.open_theme)
+        self.button((436, y, 200, 62), "SYSTEM", self.open_system)
 
     def spin_done(self):
         if self.spin.get("file"):
@@ -582,13 +641,14 @@ class App2(fs.App):
             pygame.draw.rect(self.s, pal[1], r.inflate(-16, -40).move(0, 10), border_radius=6)
             pygame.draw.rect(self.s, pal[2] if t[0] == cur else pal[4], r, 4 if t[0] == cur else 2, border_radius=10)
             for j, word in enumerate(t[1].split(" ")[:2]):
-                img = fs.font(15).render(word, True, pal[2])
+                img = fs.fixed_font(15).render(word, True, pal[2])
                 self.s.blit(img, (r.centerx - img.get_width() // 2, y + 8 + j * 18))
             for k, c in enumerate(pal[2:7]):
                 pygame.draw.circle(self.s, c, (x + 30 + k * 22, y + th - 18), 6)
             self.buttons.append((r, lambda k=t[0]: self.set_theme(key=k)))
         # colors row: outline + the active theme's 7 colors, tap any to change it
-        y, w, g = 256, 92, 8
+        y, g = 256, 8
+        w = (fs.W - 24 - 7 * g) // 8
         ol = tuple(st["outline"]) if st.get("outline") else None
         cols = [("OUTLINE", ol or fs.OUTLINE or fs.FG, "outline")] + \
                [(SLOTS[i], getattr(fs, v), i) for i, v in enumerate(SLOT_VARS)]
@@ -599,7 +659,7 @@ class App2(fs.App):
             changed = (slot == "outline" and ol) or (slot != "outline" and str(slot) in ov)
             pygame.draw.rect(self.s, fs.FG if changed else fs.DIM, r, 3 if changed else 1, border_radius=8)
             lbl = "AUTO" if slot == "outline" and not ol else name
-            img = fs.font(13).render(lbl, True, (0, 0, 0) if luminance(col) > 0.35 else (255, 255, 255))
+            img = fs.fixed_font(13).render(lbl, True, (0, 0, 0) if luminance(col) > 0.35 else (255, 255, 255))
             self.s.blit(img, img.get_rect(center=r.center))
             self.buttons.append((r, lambda sl=slot, c=col: self.open_wheel(sl, c, "theme")))
         y = 318
@@ -607,9 +667,10 @@ class App2(fs.App):
                     active=dark, size=20)
         self.button((274, y, 250, 62), "RESET COLORS", self.reset_colors, size=20)
         self.button((536, y, 252, 62), "LINES: " + st.get("scan", "AUTO"), self.cycle_scan, size=20)
-        self.text("Tap a color to change it.", (440, fs.H - 52), 16, fs.DIM)
+        self.text("Tap a color to change it.", (fs.W // 2, 384), 15, fs.DIM, center=True)
         self.button((12, fs.H - 74, 200, 62), "< HOME", self.go_home)
         self.button((224, fs.H - 74, 200, 62), "SYSTEM", self.open_system)
+        self.button((436, fs.H - 74, 200, 62), "SETTINGS", self.open_settings)
 
     def reset_colors(self):
         st = self.state
@@ -716,6 +777,7 @@ class App2(fs.App):
         _state_seen[0] = m
         self.state = fs.load_state()
         fs.apply_theme(self.state.get("theme", "wasteland"), self.state.get("dark", True), self.state.get("outline"))
+        apply_prefs(self.state)
         self.dirty = True
 
     def draw(self):
@@ -723,6 +785,7 @@ class App2(fs.App):
         self.buttons = []
         self.s.fill(fs.BG)
         getattr(self, "draw_" + self.mode)()
+        self.spin_flash()
         msg, until, col = self.toast
         if msg and time.time() < until:
             col = col or fs.FG
