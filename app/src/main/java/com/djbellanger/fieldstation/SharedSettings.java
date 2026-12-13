@@ -9,8 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Shared settings files in FieldNotes/settings/. Defaults match pi/run.py DEFAULTS exactly. */
-public final class Settings {
-    private Settings() {}
+public final class SharedSettings {
+    private SharedSettings() {}
 
     static final String DIR = "settings";
 
