@@ -6,6 +6,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 
 ### Added
 - Today tab: NOW, NEXT with time left, and today's blocks (past ones dimmed), from `settings/today.md`. Day tags like `[Mon Thu]` work the same as on the Pi (#23)
+- Capture Pad at the top of Capture: WHO, WHAT, WHEN, WHERE, WHY, HOW jump straight to that prompt of a problem note, same as the Pi. A problem note already in progress keeps its answers (#25)
 - Status card on the Setup tab: up/down lights for the hosts in `settings/status.txt`, same as the Pi's STATUS. Checks every 15 seconds while Setup is open, plus a Check now button (#27)
 - Spin (button on the Today tab): one small thing from your micro tasks and open loops, with Skip, Start (10 minute timer with a progress bar) and Done. Done on a "Close:" task fills that note's `Fix done:` line, same as the Pi. The timer keeps going with the app closed and a notification says when time's up; Android asks once for permission to show it (#24)
 - Today widget (2x1): NOW and NEXT with time left. Redraws when the next block starts, at least every 15 minutes, and right after you save the schedule. Tap it to open the Today tab (#23)
