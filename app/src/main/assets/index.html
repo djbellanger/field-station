@@ -293,12 +293,14 @@ const isDone=n=>!!n.done||(n.kind==="problem"&&!!(n.fields.fix_done||"").trim())
 const isOpen=n=>!isDone(n);
 function renderNotes(){
   const fs=[["open","Open"],["done","Done"],["all","All"],["problems","Problems"],["quick","Quick"],["photos","With photos"]];
-  $("#filters").innerHTML=fs.map(([k,l])=>`<button data-f="${k}" class="${filter===k?"on":""}">${l}</button>`).join("");
   const q=$("#q").value.toLowerCase().trim();
-  const list=all().filter(n=>filter==="all"||(filter==="open"&&isOpen(n))||(filter==="done"&&isDone(n))||(filter==="problems"&&n.kind==="problem")||(filter==="quick"&&n.kind==="quick")||(filter==="photos"&&(n.photos.length||n.after.length)))
-    .filter(n=>!q||JSON.stringify([n.title,n.fields,n.body]).toLowerCase().includes(q));
+  const inF=(f,n)=>f==="all"||(f==="open"&&isOpen(n))||(f==="done"&&isDone(n))||(f==="problems"&&n.kind==="problem")||(f==="quick"&&n.kind==="quick")||(f==="photos"&&(n.photos.length||n.after.length));
+  const hits=all().filter(n=>!q||JSON.stringify([n.title,n.fields,n.body]).toLowerCase().includes(q));
+  // Counts on every filter (after search), so it's obvious when the list is hiding notes (#28)
+  $("#filters").innerHTML=fs.map(([k,l])=>`<button data-f="${k}" class="${filter===k?"on":""}">${l} (${hits.filter(n=>inF(k,n)).length})</button>`).join("");
+  const list=hits.filter(n=>inF(filter,n));
   $("#list").innerHTML=list.length?list.map(n=>`<div class="noterow${isDone(n)?" isdone":""}"><button class="note" data-id="${esc(n.id)}"><b>${esc(n.title)}</b><span class="meta"><span>${esc(n.noticed)}</span>${n.fields.where?`<span>${esc(n.fields.where)}</span>`:""}<span class="tag ${isOpen(n)?"open":"fixed"}">${isOpen(n)?"open":"done"}</span>${n.photos.length+n.after.length?`<span>${n.photos.length+n.after.length} photo</span>`:""}</span></button><button class="check${isDone(n)?" done":""}" data-check="${esc(n.id)}" aria-label="${isDone(n)?"Done":"Check it off"}">&#10003;</button></div>`).join("")
-    :`<div class="empty">${!folder()?"Pick your FieldNotes folder on the Folder tab to see your notes.":all().length?"Nothing matches.":"No notes in the folder yet. Capture one."}</div>`;
+    :`<div class="empty">${!folder()?"Pick your FieldNotes folder on the Setup tab to see your notes.":all().length?"Nothing matches.":"No notes in the folder yet. Capture one."}</div>`;
 }
 let pendingAfter=[];
 function photoHtml(list){return list.map(p=>{let src="";try{src=FS.readPhoto(p.name)}catch(e){}return /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(src)?`<img alt="note photo" src="${src}">`:`<p class="hint">Photo ${esc(p.name)} hasn't synced yet.</p>`}).join("")}
@@ -341,10 +343,9 @@ function reopen(){
 }
 let deleteArm=0;
 function deleteNote(){
-  if(Date.now()-deleteArm>3000){deleteArm=Date.now();toast("Tap Delete again to remove this note and its photos");return}
+  if(Date.now()-deleteArm>3000){deleteArm=Date.now();toast("Tap Delete again to remove this note");return}
   const n=current;if(!FS.deleteNote(n.file)){toast("Couldn't delete it");return}
-  for(const p of [...n.photos,...n.after])FS.deletePhoto(p.name);
-  toast("Deleted");loadAll();go("notes");
+  toast("Deleted. Kept a copy in .trash");loadAll();go("notes");
 }
 
 /* ---------- insights ---------- */

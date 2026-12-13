@@ -145,6 +145,32 @@ public final class Notes {
         }
     }
 
+    /** Moves a note into FieldNotes/.trash/ (same as the Pi): copy there first, then remove the original.
+     *  If .trash already has that name, the copy gets a "<unix seconds>_" prefix, like the Pi. */
+    static boolean trash(Context c, String name) {
+        Uri t = tree(c);
+        if (t == null || name == null || name.contains("/")) return false;
+        try {
+            String root = DocumentsContract.getTreeDocumentId(t);
+            Uri src = null;
+            for (Child k : children(c, t, root)) {
+                if (!k.dir && name.equals(k.name)) { src = DocumentsContract.buildDocumentUriUsingTree(t, k.id); break; }
+            }
+            if (src == null) return true;
+            byte[] data;
+            try (InputStream in = c.getContentResolver().openInputStream(src)) { data = readAll(in); }
+            String bin = findOrMakeDir(c, t, root, ".trash");
+            String dst = name;
+            for (Child k : children(c, t, bin)) {
+                if (!k.dir && name.equals(k.name)) { dst = (System.currentTimeMillis() / 1000) + "_" + name; break; }
+            }
+            if (!write(c, ".trash", dst, "application/octet-stream", data)) return false;
+            return DocumentsContract.deleteDocument(c.getContentResolver(), src);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Deletes a file in the folder (or a subfolder). Missing files count as deleted. */
     static boolean delete(Context c, String sub, String name) {
         Uri t = tree(c);
