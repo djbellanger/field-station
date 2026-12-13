@@ -58,7 +58,9 @@ public class MainActivity extends Activity {
                 pageReady = true;
                 // App-only screens live in their own files next to index.html
                 view.evaluateJavascript("(function(){var s=document.createElement('script');"
-                        + "s.src='update.js';document.body.appendChild(s)})()", null);
+                        + "s.src='update.js';document.body.appendChild(s);"
+                        + "var t=document.createElement('script');"
+                        + "t.src='settings.js';document.body.appendChild(t)})()", null);
                 if (pendingOpen != null) {
                     js("window.nativeOpen && nativeOpen(" + JSONObject.quote(pendingOpen) + ")");
                     pendingOpen = null;
@@ -248,6 +250,13 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }
+
+        /** Shared settings file text (today.md, microtasks.md, status.txt); made from the default if missing. */
+        @JavascriptInterface public String readSetting(String name) { return Settings.read(MainActivity.this, name); }
+
+        @JavascriptInterface public boolean writeSetting(String name, String text) {
+            return Settings.write(MainActivity.this, name, text);
+        }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {
             boolean ok = Notes.write(MainActivity.this, null, name, "application/octet-stream",
