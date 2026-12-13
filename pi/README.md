@@ -60,7 +60,7 @@ Plain text in `~/FieldNotes/settings/`, so you can edit them from your phone:
 
 | File | What it's for | Format |
 |---|---|---|
-| `today.md` | your daily schedule for TODAY | one `HH:MM thing` per line, 24 hour time |
+| `today.md` | your daily schedule for TODAY | one `HH:MM thing` per line, 24 hour time. Optional days: `08:00 [Mon Tue Wed Thu Fri] Work`. No days means every day. |
 | `microtasks.md` | small tasks for SPIN | one `- task` per line |
 | `status.txt` | checks for STATUS | one `Name host port` per line |
 

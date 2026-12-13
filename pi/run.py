@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.1.0"
+fs.VERSION = "2.1.1"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -167,12 +167,28 @@ def micro_tasks():
     return [ln[2:].strip() for ln in setting("microtasks.md").splitlines() if ln.startswith("- ") and ln[2:].strip()]
 
 
-def today_blocks():
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]  # index = datetime.weekday()
+
+
+def block_days(what):
+    """Split '[Mon Thu] Gym' into ({'Mon', 'Thu'}, 'Gym'). No tag, or no real days in it, means every day."""
+    m = re.match(r"^\[([^\]]*)\]\s*(.*)$", what)
+    if not m:
+        return set(DAYS), what
+    days = {d for d in (t[:3].capitalize() for t in re.split(r"[\s,]+", m.group(1)) if t) if d in DAYS}
+    return (days or set(DAYS)), m.group(2).strip()
+
+
+def today_blocks(day=None):
+    """Blocks for one day (3-letter name, default today), as (minutes, 'HH:MM', what), sorted by time."""
+    day = day or DAYS[datetime.datetime.now().weekday()]
     blocks = []
     for ln in setting("today.md").splitlines():
         m = re.match(r"^\s*(\d{1,2}):(\d{2})\s+(.+)$", ln)
         if m:
-            blocks.append((int(m.group(1)) * 60 + int(m.group(2)), f"{int(m.group(1)):02d}:{m.group(2)}", m.group(3).strip()))
+            days, what = block_days(m.group(3).strip())
+            if day in days and what:
+                blocks.append((int(m.group(1)) * 60 + int(m.group(2)), f"{int(m.group(1)):02d}:{m.group(2)}", what))
     return sorted(blocks)
 
 
