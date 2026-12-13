@@ -38,6 +38,34 @@ def spin_mins(state):
     m = state.get("spin_min")
     return m if m in SPIN_MINS else 10
 
+
+# Home tiles: id, label. The order here is the default layout.
+TILES = [("problem", "PROBLEM\nNOTE"), ("quick", "QUICK\nNOTE"), ("voice", "VOICE\nNOTE"),
+         ("pad", "CAPTURE\nPAD"), ("loops", "OPEN\nLOOPS"), ("spin", "SPIN"), ("today", "TODAY"),
+         ("log", "NOTE\nLOG"), ("status", "STATUS"), ("system", "SYSTEM")]
+TILE_IDS = [t for t, _ in TILES]
+TILE_NAME = {t: label.replace("\n", " ") for t, label in TILES}
+
+
+def layout(state):
+    """The saved home layout, cleaned up: every tile once, SYSTEM never hidden, colors as tuples."""
+    lay = state.get("layout") if isinstance(state.get("layout"), dict) else {}
+    order = [t for t in lay.get("order", []) if t in TILE_IDS] if isinstance(lay.get("order"), list) else []
+    order = list(dict.fromkeys(order)) + [t for t in TILE_IDS if t not in order]
+    hidden = lay.get("hidden") if isinstance(lay.get("hidden"), list) else []
+    hidden = {t for t in hidden if t in TILE_IDS and t != "system"}
+    colors = {}
+    for t, c in (lay.get("colors") if isinstance(lay.get("colors"), dict) else {}).items():
+        if t in TILE_IDS and isinstance(c, list) and len(c) == 3 and all(isinstance(v, int) for v in c):
+            colors[t] = tuple(max(0, min(255, v)) for v in c)
+    return order, hidden, colors
+
+
+def save_layout(state, order, hidden, colors):
+    state["layout"] = {"order": list(order), "hidden": sorted(hidden),
+                       "colors": {t: list(c) for t, c in colors.items()}}
+    fs.save_state(state)
+
 DEFAULTS = {
     "microtasks.md": (
         "# Micro tasks\n"
@@ -280,30 +308,27 @@ class App2(fs.App):
         self._release_pending = False
         pygame.event.get = get
 
-    # ----- home: 10 tiles in two rows
+    # ----- home: the visible tiles, in the saved order, in one or two rows with no holes
     def draw_home(self):
         loops = len(open_loops())
         self.header("FIELD STATION", datetime.datetime.now().strftime("%a %b %d  %H:%M"))
-        tiles = [
-            ("PROBLEM\nNOTE", lambda: self.open_note("problem")),
-            ("QUICK\nNOTE", lambda: self.open_note("quick")),
-            ("VOICE\nNOTE", lambda: self.open_note("quick", "voice")),
-            ("CAPTURE\nPAD", self.open_pad),
-            (f"OPEN\nLOOPS\n{loops}", self.open_loops),
-            ("SPIN", self.open_spin),
-            ("TODAY", self.open_today),
-            ("NOTE\nLOG", self.open_log),
-            ("STATUS", self.open_status),
-            ("SYSTEM", self.open_system),
-        ]
-        gap, cols = 10, 5
-        tw = (fs.W - 24 - gap * (cols - 1)) // cols
-        th = 172
-        for i, (label, cb) in enumerate(tiles):
-            x = 12 + (i % cols) * (tw + gap)
-            y = 56 + (i // cols) * (th + gap)
-            hot = label.startswith("OPEN") and loops
-            self.button((x, y, tw, th), label, cb, fs.WARN if hot else None, size=22)
+        order, hidden, colors = layout(self.state)
+        cbs = {"problem": lambda: self.open_note("problem"), "quick": lambda: self.open_note("quick"),
+               "voice": lambda: self.open_note("quick", "voice"), "pad": self.open_pad, "loops": self.open_loops,
+               "spin": self.open_spin, "today": self.open_today, "log": self.open_log, "status": self.open_status,
+               "system": self.open_system}
+        labels = dict(TILES)
+        labels["loops"] += f"\n{loops}"
+        tiles = [t for t in order if t not in hidden]
+        rows = [tiles] if len(tiles) <= 5 else [tiles[:(len(tiles) + 1) // 2], tiles[(len(tiles) + 1) // 2:]]
+        gap, top, area = 10, 56, 354
+        th = (area - gap * (len(rows) - 1)) // len(rows)
+        for ri, row in enumerate(rows):
+            tw = (fs.W - 24 - gap * (len(row) - 1)) // len(row)
+            for ci, t in enumerate(row):
+                x, y = 12 + ci * (tw + gap), top + ri * (th + gap)
+                col = fs.WARN if t == "loops" and loops else colors.get(t)
+                self.button((x, y, tw, th), labels[t], cbs[t], col, size=22)
         if time.time() - getattr(self, "_sync_t", 0) > 10:
             self._sync = "SYNC ON" if fs.run(["pgrep", "-x", "syncthing"]) else "SYNC OFF"
             self._sync_t = time.time()
@@ -530,10 +555,67 @@ class App2(fs.App):
             self.button((12 + i * (bw + 10), 200, bw, 66), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
                         active=m == cur, size=24)
         self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
+        self.button((12, 314, 380, 62), "HOME LAYOUT", self.open_layout, size=22)
         y = fs.H - 74
         self.button((12, y, 200, 62), "< HOME", self.go_home)
         self.button((224, y, 200, 62), "THEME", self.open_theme)
         self.button((436, y, 200, 62), "SYSTEM", self.open_system)
+
+    # ----- HOME LAYOUT
+    def open_layout(self):
+        self.mode = "layout"
+        self.dirty = True
+
+    def layout_toggle(self, t):
+        order, hidden, colors = layout(self.state)
+        if t == "system":
+            self.say("SYSTEM always stays. It's the way back.", None, 2)
+            return
+        hidden ^= {t}
+        save_layout(self.state, order, hidden, colors)
+        self.dirty = True
+
+    def layout_move(self, t, d):
+        order, hidden, colors = layout(self.state)
+        i = order.index(t)
+        j = i + d
+        if 0 <= j < len(order):
+            order[i], order[j] = order[j], order[i]
+            save_layout(self.state, order, hidden, colors)
+        self.dirty = True
+
+    def layout_reset(self):
+        if self.ask_confirm("resetlay", "Tap again to reset the home layout"):
+            self.state.pop("layout", None)
+            fs.save_state(self.state)
+            self.say("Layout reset.", None, 2)
+
+    def draw_layout(self):
+        order, hidden, colors = layout(self.state)
+        self.header("HOME LAYOUT", "name: show/hide   square: color")
+        cw, rh, gap = (fs.W - 34) // 2, 62, 7
+        for i, t in enumerate(order):
+            x = 12 + (i // 5) * (cw + 10)
+            y = 52 + (i % 5) * (rh + gap)
+            shown = t not in hidden
+            col = colors.get(t)
+            name = TILE_NAME[t]
+            label = name if shown else name + "\nhidden"
+            self.button((x, y, cw - 186, rh), f"{i + 1}. " + label, lambda t=t: self.layout_toggle(t),
+                        fs.DIM if not shown else col, active=shown, size=18)
+            self.button((x + cw - 180, y, 56, rh), "UP", lambda t=t: self.layout_move(t, -1), size=18)
+            self.button((x + cw - 118, y, 56, rh), "DN", lambda t=t: self.layout_move(t, 1), size=18)
+            r = pygame.Rect(x + cw - 56, y, 56, rh)
+            pygame.draw.rect(self.s, col or fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.FG if col else fs.DIM, r, 2, border_radius=8)
+            if not col:
+                img = fs.fixed_font(13).render("AUTO", True, fs.MID)
+                self.s.blit(img, img.get_rect(center=r.center))
+            self.buttons.append((r, lambda t=t, c=col: self.open_wheel("tile:" + t, c or fs.FG, "layout")))
+        y = fs.H - 74
+        self.button((12, y, 200, 62), "< HOME", self.go_home)
+        self.button((224, y, 250, 62), "RESET LAYOUT", self.layout_reset)
+        self.button((588, y, 200, 62), "SETTINGS", self.open_settings)
 
     def spin_done(self):
         if self.spin.get("file"):
@@ -671,6 +753,7 @@ class App2(fs.App):
         self.button((12, fs.H - 74, 200, 62), "< HOME", self.go_home)
         self.button((224, fs.H - 74, 200, 62), "SYSTEM", self.open_system)
         self.button((436, fs.H - 74, 200, 62), "SETTINGS", self.open_settings)
+        self.button((648, fs.H - 74, 140, 62), "LAYOUT", self.open_layout)
 
     def reset_colors(self):
         st = self.state
@@ -714,7 +797,8 @@ class App2(fs.App):
 
     def draw_wheel(self):
         p = self.pick
-        name = "OUTLINE" if p["slot"] == "outline" else SLOTS[p["slot"]]
+        tile = str(p["slot"]).startswith("tile:")
+        name = "OUTLINE" if p["slot"] == "outline" else TILE_NAME[p["slot"][5:]] if tile else SLOTS[p["slot"]]
         self.header("PICK COLOR: " + name)
         cx, cy = self.WHEEL_C
         self.s.blit(wheel_surface(), (cx - WHEEL_R, cy - WHEEL_R))
@@ -747,6 +831,8 @@ class App2(fs.App):
         self.text("was", (old.x + 10, old.y + 14), 18, (255, 255, 255) if luminance(p["orig"]) < 0.4 else (0, 0, 0))
         self.text("#%02X%02X%02X" % col, (452, 284), 26)
         self.text("drag the wheel, then brightness", (452, 324), 16, fs.DIM)
+        if tile:
+            self.button((452, 350, 336, 46), "USE THEME COLOR", self.wheel_default, size=18)
         self.button((452, fs.H - 74, 160, 62), "CANCEL", self.wheel_back)
         self.button((628, fs.H - 74, 160, 62), "DONE", self.wheel_done, fs.WARN)
 
@@ -758,12 +844,22 @@ class App2(fs.App):
         slot = self.pick["slot"]
         if slot == "outline":
             self.set_theme(outline=col)
+        elif str(slot).startswith("tile:"):
+            order, hidden, colors = layout(self.state)
+            colors[slot[5:]] = tuple(col)
+            save_layout(self.state, order, hidden, colors)
         else:
             st = self.state
             tid = theme_id(st.get("theme", "wasteland"), st.get("dark", True))
             st.setdefault("overrides", {}).setdefault(tid, {})[str(slot)] = col
             fs.save_state(st)
             self.set_theme()   # re-applies the theme with the new color
+        self.wheel_back()
+
+    def wheel_default(self):
+        order, hidden, colors = layout(self.state)
+        colors.pop(self.pick["slot"][5:], None)
+        save_layout(self.state, order, hidden, colors)
         self.wheel_back()
 
     def sync_state(self):

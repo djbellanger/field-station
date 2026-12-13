@@ -32,6 +32,8 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - SETTINGS screen (from SYSTEM or THEME). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
 - Spin timer length: 5, 10, 15 or 25 minutes, set in SETTINGS (#4)
 - When a Spin timer ends, the screen edge flashes for 10 seconds, on whatever screen you're on (#4)
+- HOME LAYOUT screen (from SETTINGS or THEME): show or hide each home tile, move tiles up or down, and give any tile its own color or the theme color. SYSTEM can't be hidden. RESET LAYOUT puts it back (#3)
+- The home grid resizes to the tiles you show: one row for 5 or fewer, two rows for more, no empty spots (#3)
 
 ### Changed
 - SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
