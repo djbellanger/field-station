@@ -2,7 +2,7 @@
 
 All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.Z`, Android releases `android-vX.Y.Z`.
 
-## Android: unreleased (working toward 1.1.0)
+## Android v1.1.0 (2026-12-13)
 
 ### Added
 - Today tab: NOW, NEXT with time left, and today's blocks (past ones dimmed), from `settings/today.md`. Day tags like `[Mon Thu]` work the same as on the Pi (#23)
