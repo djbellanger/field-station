@@ -252,10 +252,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }
 
         /** Shared settings file text (today.md, microtasks.md, status.txt); made from the default if missing. */
-        @JavascriptInterface public String readSetting(String name) { return Settings.read(MainActivity.this, name); }
+        @JavascriptInterface public String readSetting(String name) { return SharedSettings.read(MainActivity.this, name); }
 
         @JavascriptInterface public boolean writeSetting(String name, String text) {
-            return Settings.write(MainActivity.this, name, text);
+            return SharedSettings.write(MainActivity.this, name, text);
         }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {
