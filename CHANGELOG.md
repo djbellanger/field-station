@@ -45,6 +45,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - The last color swatch on THEME (ALERT) ran off the right edge of the screen
 - NOTE LOG: dates no longer get cut off, and the page number no longer sits under PREV
 - A Python cache file was stored in git; the Pi rewrote it, which could make UPDATE fail. It is no longer tracked
+- UPDATE drops Python cache changes before pulling, and saves the full result to `settings/update-log.txt` so you can read it on the phone
 
 ## Pi v2.1.2 (2026-12-13)
 
