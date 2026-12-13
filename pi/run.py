@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
 
-fs.VERSION = "2.1.1"
+fs.VERSION = "2.1.2"
 REPO = os.path.dirname(HERE)
 SPIN_SECS = 10 * 60
 
@@ -85,6 +85,29 @@ def apply_theme(key="wasteland", dark=True, outline=None):
 
 
 fs.apply_theme = apply_theme
+
+
+# .state.json is shared with the phone through Syncthing (#26): notice when it changes on disk
+_state_seen = [None]
+
+
+def state_mtime():
+    try:
+        return os.path.getmtime(fs.STATE)
+    except OSError:
+        return None
+
+
+_orig_save_state = fs.save_state
+
+
+def save_state(s):
+    """Same as v1, but remembers our own write so it isn't mistaken for a change from the phone."""
+    _orig_save_state(s)
+    _state_seen[0] = state_mtime()
+
+
+fs.save_state = save_state
 
 
 def luminance(c):
@@ -222,6 +245,8 @@ class App2(fs.App):
         self.updating = False
         self.undo = None
         self.kb_keys, self.held, self.sym, self.caps, self.shift_manual = [], None, False, False, False
+        _state_seen[0] = state_mtime()
+        self._state_t = 0
         _get = pygame.event.get
 
         def get(*a, **k):
@@ -680,7 +705,22 @@ class App2(fs.App):
             self.set_theme()   # re-applies the theme with the new color
         self.wheel_back()
 
+    def sync_state(self):
+        """Once a second: if .state.json changed on disk (the phone changed theme or colors), reload and re-apply."""
+        if time.time() - self._state_t < 1:
+            return
+        self._state_t = time.time()
+        m = state_mtime()
+        if m == _state_seen[0]:
+            return
+        _state_seen[0] = m
+        self.state = fs.load_state()
+        fs.apply_theme(self.state.get("theme", "wasteland"), self.state.get("dark", True), self.state.get("outline"))
+        self.thumbs = {}
+        self.dirty = True
+
     def draw(self):
+        self.sync_state()
         self.buttons = []
         self.s.fill(fs.BG)
         getattr(self, "draw_" + self.mode)()

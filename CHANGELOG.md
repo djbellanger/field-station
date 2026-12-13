@@ -26,9 +26,10 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
 - Pi-only and docs-only pushes no longer build an Android release (#19)
 
-## Pi: unreleased (v2.1.1)
+## Pi: unreleased (v2.1.2)
 
 ### Changed
+- Theme and colors sync with the phone: when `.state.json` changes (the phone changed theme, colors or scanlines), the Pi reloads it within a second. The Pi no longer writes an old copy over the phone's changes (#26)
 - TODAY reads day tags in `today.md`: `08:00 [Mon Tue Wed Thu Fri] Work` shows only on those days. No tag means every day, so old files work as before (#23)
 
 ## Pi v2.1.0 (2026-12-10)
