@@ -6,6 +6,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 
 ### Added
 - Today tab: NOW, NEXT with time left, and today's blocks (past ones dimmed), from `settings/today.md`. Day tags like `[Mon Thu]` work the same as on the Pi (#23)
+- Schedule editor on the Today tab: + Add block with the phone's time picker, S M T W T F S day toggles with Every day / Weekdays / Weekend buttons, tap a block to edit or delete it, preview any day. Saves the same `HH:MM [days] thing` lines the Pi reads and keeps the file's header and comments (#23)
 - Settings card on the Setup tab: edit Today, Micro tasks and Status checks (the same `FieldNotes/settings/` files the Pi uses). Missing files are created with the Pi's defaults, so either device can be first. Edits sync both ways through Syncthing (#22)
 - UPDATE button on the Setup tab: checks GitHub for the newest Android build, downloads it in the app and opens Android's installer (one tap). A quiet check runs at most once a day and puts a dot on the Setup tab when an update is waiting. "Test builds" switch picks work-in-progress builds or finished releases only (#30)
 - App version shown on the Setup tab (#21)

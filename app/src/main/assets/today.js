@@ -24,7 +24,7 @@ nav .in{gap:4px}nav .in button{font-size:12.5px;padding:6px 2px;min-width:0}`;
   sec.innerHTML = `<div class="card">
     <div style="display:flex;justify-content:space-between;align-items:baseline">
       <h2 style="font-size:32px;margin:0">Today</h2><span class="hint" id="td-clock" style="margin:0"></span></div>
-    <div id="td-body"></div></div>`;
+    <div id="td-body"></div><div id="td-foot"></div></div>`;
   $("#v-setup").parentNode.insertBefore(sec, $("#v-setup"));
 
   const cap = $('nav [data-go="capture"]');
@@ -73,8 +73,11 @@ nav .in{gap:4px}nav .in button{font-size:12.5px;padding:6px 2px;min-width:0}`;
   document.addEventListener("click", e => {
     if (e.target.closest("[data-go]")) { sec.classList.remove("show"); tab.classList.remove("on") }
   }, true);
+  window.FSToday.render = render;
+  window.FSToday.section = sec;
   const baseBack = window.nativeBack;
   window.nativeBack = () => {
+    if (window.FSToday.back && window.FSToday.back()) return true;
     if (sec.classList.contains("show")) { sec.classList.remove("show"); tab.classList.remove("on"); go("capture"); return true }
     return baseBack ? baseBack() : false;
   };

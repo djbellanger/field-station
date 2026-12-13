@@ -57,8 +57,8 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 // App-only screens live in their own files next to index.html
-                // Loaded in this order (async=false keeps it): today.js needs settings.js
-                view.evaluateJavascript("['update.js','settings.js','today.js'].forEach(function(f){"
+                // Loaded in this order (async=false keeps it): each file needs the ones before it
+                view.evaluateJavascript("['update.js','settings.js','today.js','schedule.js'].forEach(function(f){"
                         + "var s=document.createElement('script');s.src=f;s.async=false;document.body.appendChild(s)})", null);
                 if (pendingOpen != null) {
                     js("window.nativeOpen && nativeOpen(" + JSONObject.quote(pendingOpen) + ")");
