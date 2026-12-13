@@ -2,7 +2,7 @@
 """Field Station UI v1.0
 Touchscreen field notes for the Pi 3B+ and the WildBerry 5" DSI screen (800x480).
 Notes save as markdown in ~/FieldNotes (same format as Field Notes v0.1),
-photos go in ~/FieldNotes/photos, and Syncthing carries both to the phone.
+and Syncthing carries them to the phone. Photos are taken on the phone (the Pi camera was cut Dec 9, 2026).
 Exit with ESC on the home screen or SYSTEM > EXIT APP."""
 import os, sys, re, json, time, datetime, threading, subprocess, socket, shutil, signal
 
@@ -54,7 +54,6 @@ _fs_cursor()
 VERSION = "1.1"
 W, H = 800, 480
 NOTES = os.path.expanduser("~/FieldNotes")
-PHOTOS = os.path.join(NOTES, "photos")
 STATE = os.path.join(NOTES, ".state.json")
 MODEL = os.path.expanduser("~/models/vosk-model-small-en-us-0.15")
 WAV = "/tmp/fieldstation_voice.wav"
@@ -267,40 +266,6 @@ class Voice:
             post("voice", text="", error=f"Voice error: {e.__class__.__name__}")
 
 
-class Camera:
-    """Takes stills with picamera2. Stops the sensor between shots to save battery."""
-
-    def __init__(self):
-        self.cam = None
-        self.busy = False
-
-    def capture(self):
-        if self.busy:
-            return
-        self.busy = True
-        threading.Thread(target=self._capture, daemon=True).start()
-
-    def _capture(self):
-        try:
-            from picamera2 import Picamera2
-            if self.cam is None:
-                self.cam = Picamera2()
-                self.cam.configure(self.cam.create_still_configuration())
-            self.cam.start()
-            time.sleep(1.2)
-            os.makedirs(PHOTOS, exist_ok=True)
-            name = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + ".jpg"
-            path = os.path.join(PHOTOS, name)
-            self.cam.capture_file(path)
-            self.cam.stop()
-            post("photo", path=path, error=None)
-        except Exception:
-            self.cam = None
-            post("photo", path=None, error="Camera not found. Check the ribbon.")
-        finally:
-            self.busy = False
-
-
 # ---------------------------------------------------------------- app
 
 KB_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"]
@@ -325,16 +290,7 @@ class App:
         self.busy_text = ""
         self.reset_note("problem")
         self.log_files, self.log_page, self.view_lines, self.view_top = [], 0, [], 0
-        self.thumbs = {}
         self.sysinfo, self.sys_t = {}, 0
-
-    def _check_camera(self):
-        try:
-            from picamera2 import Picamera2
-            info = Picamera2.global_camera_info()
-            self.cam_info = info[0].get("Model", "detected") if info else "not detected"
-        except Exception:
-            self.cam_info = "not detected"
 
     # ----- helpers
     def say(self, msg, color=None, secs=3):
@@ -389,7 +345,6 @@ class App:
         self.step = 0
         self.fields = {k: "" for k, _ in PROMPTS}
         self.body = ""
-        self.photos = []
         self.noticed = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         if kind == "problem":
             self.fields["where"] = self.state.get("last_where", "")
@@ -406,8 +361,8 @@ class App:
 
     def has_content(self):
         if self.kind == "quick":
-            return bool(self.body.strip() or self.photos)
-        return bool(self.photos or any(v.strip() for k, v in self.fields.items() if k != "where"))
+            return bool(self.body.strip())
+        return bool(any(v.strip() for k, v in self.fields.items() if k != "where"))
 
     def save_note(self):
         if not self.has_content():
@@ -425,10 +380,8 @@ class App:
                 save_state(self.state)
         else:
             first = self.body.strip().split("\n")[0][:40] if self.body.strip() else ""
-            title = first or ("Photo " + self.noticed[-5:] if self.photos else "Quick note")
+            title = first or "Quick note"
             body = f"# {title}\nNoticed: {self.noticed}\n\n{self.body.strip()}\n"
-        if self.photos:
-            body += "\nPhotos:\n" + "".join(f"![](photos/{os.path.basename(p)})\n" for p in self.photos)
         now = datetime.datetime.now()
         name = f"{now:%Y-%m-%d_%H%M}_{slug(title)}.md"
         path = os.path.join(NOTES, name)
@@ -458,13 +411,6 @@ class App:
             err = self.voice.start()
             if err:
                 self.say(err, WARN, 4)
-        self.dirty = True
-
-    def take_photo(self):
-        if self.camera.busy:
-            return
-        self.busy_text = "Taking photo..."
-        self.camera.capture()
         self.dirty = True
 
     def key_press(self, ch):
@@ -550,7 +496,7 @@ class App:
         # text box
         top = 92 if not kb else 84
         bottom = (H - 84) if not kb else (H - KB_H - 58)
-        box = pygame.Rect(12, top, W - 24 - (110 if self.photos and not kb else 0), bottom - top)
+        box = pygame.Rect(12, top, W - 24, bottom - top)
         pygame.draw.rect(self.s, PANEL, box, border_radius=8)
         pygame.draw.rect(self.s, OUTLINE or DIM, box, 2, border_radius=8)
         f = font(24 if not kb else 20)
@@ -564,12 +510,6 @@ class App:
             y += f.get_linesize()
         if not t and self.kind == "problem" and not kb:
             self.text("tap KEYS, or TALK and speak", (box.x + 12, box.bottom - 34), 18, DIM)
-        # photo thumbs
-        if self.photos and not kb:
-            for i, p in enumerate(self.photos[-3:]):
-                th = self.thumb(p)
-                if th:
-                    self.s.blit(th, (W - 112, top + i * 74))
         # recording / busy banner
         if self.voice.recording:
             secs = int(time.time() - self.voice.t0)
@@ -624,15 +564,6 @@ class App:
     def toggle_shift(self):
         self.shift = not self.shift
         self.dirty = True
-
-    def thumb(self, path):
-        if path not in self.thumbs:
-            try:
-                img = pygame.image.load(path)
-                self.thumbs[path] = pygame.transform.smoothscale(img, (100, 66))
-            except Exception:
-                self.thumbs[path] = None
-        return self.thumbs[path]
 
     # ----- log
     def open_log(self):
@@ -757,7 +688,6 @@ class App:
             st["outline"] = outline
         apply_theme(st.get("theme", "wasteland"), st.get("dark", True), st.get("outline"))
         save_state(st)
-        self.thumbs = {}
         self.dirty = True
 
     def draw_theme(self):
@@ -835,14 +765,6 @@ class App:
                 self.set_text(t + sep + e.text)
             if e.error:
                 self.say(e.error, WARN)
-        elif e.kind == "photo":
-            self.busy_text = ""
-            if e.path:
-                self.photos.append(e.path)
-                self.say("Photo attached")
-                self.cam_info = "working"
-            else:
-                self.say(e.error, WARN, 4)
         self.dirty = True
 
     def handle_key(self, e):

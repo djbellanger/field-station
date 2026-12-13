@@ -716,7 +716,6 @@ class App2(fs.App):
         _state_seen[0] = m
         self.state = fs.load_state()
         fs.apply_theme(self.state.get("theme", "wasteland"), self.state.get("dark", True), self.state.get("outline"))
-        self.thumbs = {}
         self.dirty = True
 
     def draw(self):
