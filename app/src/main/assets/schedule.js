@@ -64,7 +64,7 @@
   function show(m) {
     mode = m;
     $("#td-body").style.display = m ? "none" : "";
-    openBtn.style.display = m ? "none" : "";
+    $("#td-foot").style.display = m ? "none" : "";
     box.style.display = m ? "" : "none";
     if (!m) T.render(); else if (m === "list") list(); else form();
     window.scrollTo(0, 0);

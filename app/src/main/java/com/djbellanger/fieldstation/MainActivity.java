@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -259,6 +259,17 @@ public class MainActivity extends Activity {
             if (ok && "today.md".equals(name)) TodayWidget.refresh(MainActivity.this);
             return ok;
         }
+
+        /** Spin timer: alarm + notification at whenMillis. Asks for notification permission the first time. */
+        @JavascriptInterface public void spinStart(double whenMillis, String task) {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7));
+            }
+            SpinTimer.start(MainActivity.this, (long) whenMillis, task);
+        }
+
+        @JavascriptInterface public void spinCancel() { SpinTimer.cancel(MainActivity.this); }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {
             boolean ok = Notes.write(MainActivity.this, null, name, "application/octet-stream",
