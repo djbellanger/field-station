@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -270,6 +270,23 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void spinCancel() { SpinTimer.cancel(MainActivity.this); }
+
+        /** Status check: TCP connect to host:port (2 s timeout), same as the Pi's probe().
+         *  Answers through window.onStatus(id, ok, ms) because it needs the network. */
+        @JavascriptInterface public void probe(String id, String host, int port) {
+            new Thread(() -> {
+                long t0 = System.currentTimeMillis();
+                boolean ok;
+                try (java.net.Socket s = new java.net.Socket()) {
+                    s.connect(new java.net.InetSocketAddress(host, port), 2000);
+                    ok = true;
+                } catch (Exception e) {
+                    ok = false;
+                }
+                long ms = System.currentTimeMillis() - t0;
+                js("window.onStatus && onStatus(" + JSONObject.quote(id) + "," + ok + "," + ms + ")");
+            }).start();
+        }
 
         @JavascriptInterface public boolean writeNote(String name, String text) {
             boolean ok = Notes.write(MainActivity.this, null, name, "application/octet-stream",
