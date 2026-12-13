@@ -66,6 +66,10 @@ def main():
         app.spin_start()
         app.spin["t0"] = time.time() - app.spin["secs"] - 0.1
 
+    def custom_layout():
+        order = ["spin", "today", "loops", "quick", "problem", "voice", "pad", "log", "status", "system"]
+        run.save_layout(app.state, order, {"voice", "pad", "status"}, {"spin": (255, 120, 200), "today": (90, 170, 255)})
+
     def status_ready():
         app.open_status()
         app.stat = {n: run.probe(h, p) for n, h, p in run.status_checks()}
@@ -93,11 +97,19 @@ def main():
         ("night_loops", lambda: (app.set_theme("night", True), app.open_loops())),
         ("reset_home", lambda: (app.set_theme("wasteland", True, None), app.go_home())),
         ("settings", app.open_settings),
+        ("layout", app.open_layout),
+        ("layout_custom", lambda: (custom_layout(), app.open_layout())),
+        ("home_custom", app.go_home),
+        ("wheel_tile", lambda: app.open_wheel("tile:spin", (255, 120, 200), "layout")),
+        ("home_three", lambda: (run.save_layout(app.state, run.TILE_IDS, {"problem", "voice", "pad", "loops",
+                                                                         "today", "log", "status"}, {}),
+                                app.go_home())),
+        ("home_reset", lambda: (app.state.pop("layout", None), app.go_home())),
         ("spin_ended_flash", spin_ended),
     ]
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
-           "spin_running", "today", "status", "system", "theme", "settings"]
+           "spin_running", "today", "status", "system", "theme", "settings", "layout"]
     by_name = dict(steps)
     steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
     steps += [("large_" + n, by_name[n]) for n in big]
