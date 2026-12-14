@@ -59,14 +59,6 @@ public abstract class TileWidget extends AppWidgetProvider {
         int code() { return 55; }
     }
 
-    /** Opens the JASPER tab and starts listening. */
-    public static class Jasper extends TileWidget {
-        String what() { return "jasper-talk"; }
-        String icon() { return "J"; }
-        String label() { return "JASPER"; }
-        int code() { return 56; }
-    }
-
     public static class List extends TileWidget {
         String what() { return "open"; }
         String icon() { return "☰"; }
@@ -77,7 +69,7 @@ public abstract class TileWidget extends AppWidgetProvider {
     static void refreshAll(Context c) {
         Context app = c.getApplicationContext();
         AppWidgetManager m = AppWidgetManager.getInstance(app);
-        TileWidget[] all = {new Note(), new Problem(), new Talk(), new Photo(), new List(), new Jasper()};
+        TileWidget[] all = {new Note(), new Problem(), new Talk(), new Photo(), new List()};
         for (TileWidget t : all) {
             int[] ids = m.getAppWidgetIds(new ComponentName(app, t.getClass()));
             if (ids.length > 0) t.onUpdate(app, m, ids);
