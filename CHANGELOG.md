@@ -11,7 +11,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - JASPER tab: type or tap **Talk to JASPER** and say "what's next", "read my loops", "close loop car", "spin", "start timer 10 minutes" or "help". Answers show as a chat and are spoken out loud (**Speak replies** ON/OFF). Anything that isn't a command is saved as a quick note. Same engine as the Pi, built into the app, works offline (#18)
 - JASPER home screen tile: one tap opens JASPER and starts listening (#18)
 - "start timer" from JASPER sets the same alarm as Spin (#18)
-- JASPER can be the phone's assistant: on the JASPER tab, **Make JASPER your phone's assistant** asks for the microphone, then opens the setting to pick it. After that, long-press power (or swipe up from a bottom corner) opens a JASPER panel over any app. It listens, shows what it heard, answers out loud and closes itself. Voice typing in other apps keeps using the phone's usual speech service (#18)
+- JASPER tab points to the new separate **JASPER app** for using JASPER as the phone's assistant (long-press power). The assistant panel tried in test builds 55 and 56 moved there (#18)
 
 ## Android v1.1.0 (2026-12-13)
 
