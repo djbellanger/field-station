@@ -107,6 +107,23 @@ def main():
         ("home_reset", lambda: (app.state.pop("layout", None), app.go_home())),
         ("spin_ended_flash", spin_ended),
     ]
+    def add_jasper():
+        # a stand-in JASPER in ~/jasper (HOME is a temp folder here), loaded the same way the app does at start
+        pkg = os.path.join(run.JASPER_DIR, "jasper")
+        os.makedirs(pkg, exist_ok=True)
+        with open(os.path.join(pkg, "__init__.py"), "w") as f:
+            f.write("__version__ = '0.1.0'\n\nclass Engine:\n    def __init__(self, notes_dir):\n"
+                    "        self.notes_dir = notes_dir\n")
+        app.jasper_mod = run.load_jasper()
+        app.jasper = app.jasper_mod.Engine(notes_dir=fs.NOTES)
+        app.sys_t = 0
+        app.spin = None
+
+    steps += [
+        ("jasper_home", lambda: (add_jasper(), app.go_home())),
+        ("jasper_settings", app.open_settings),
+        ("jasper_system", app.open_system),
+    ]
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
            "spin_running", "today", "status", "system", "theme", "settings", "layout"]
