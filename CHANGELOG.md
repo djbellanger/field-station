@@ -42,6 +42,9 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - HOME LAYOUT screen (from SETTINGS or THEME): show or hide each home tile, move tiles up or down, and give any tile its own color or the theme color. SYSTEM can't be hidden. RESET LAYOUT puts it back (#3)
 - The home grid resizes to the tiles you show: one row for 5 or fewer, two rows for more, no empty spots (#3)
 
+- JASPER add-on: SETTINGS > GET JASPER downloads the JASPER engine into `~/jasper` and restarts (two taps, no typing). When it's there, the home status line and SYSTEM show its version. Without it, the app works exactly as before (#37)
+- UPDATE also updates JASPER when it's installed (#37)
+
 ### Changed
 - SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
 

@@ -29,6 +29,33 @@ TEXT_SIZES = {"S": 0.88, "M": 1.0, "L": 1.15}
 SPIN_MINS = (5, 10, 15, 25)
 
 
+# ---------------------------------------------------------------- JASPER add-on (#37)
+JASPER_DIR = os.path.expanduser("~/jasper")
+JASPER_URL = "https://github.com/djbellanger/JASPER"
+
+
+def load_jasper():
+    """The JASPER engine if it's installed in ~/jasper, else None. The app works the same without it."""
+    if not os.path.isdir(os.path.join(JASPER_DIR, "jasper")):
+        return None
+    if JASPER_DIR not in sys.path:
+        sys.path.append(JASPER_DIR)
+    try:
+        import jasper
+        return jasper
+    except Exception:
+        return None
+
+
+def git_pull(path):
+    """ff-only pull of one repo: (ok, changed, git output)."""
+    fs.run(["git", "-C", path, "config", "core.fileMode", "false"])   # ignore chmod-only changes
+    old = fs.run(["git", "-C", path, "rev-parse", "HEAD"])
+    r = subprocess.run(["git", "-C", path, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
+    new = fs.run(["git", "-C", path, "rev-parse", "HEAD"])
+    return r.returncode == 0, old != new, f"{path}: exit {r.returncode}, {old[:7]} -> {new[:7]}\n{r.stdout}{r.stderr}"
+
+
 def apply_prefs(state):
     """Settings that aren't colors: text size scales every font."""
     fs.TEXT_SCALE = TEXT_SIZES.get(state.get("text_size"), 1.0)
@@ -292,6 +319,13 @@ class App2(fs.App):
         _state_seen[0] = state_mtime()
         self._state_t = 0
         apply_prefs(self.state)
+        self.jasper_mod = load_jasper()
+        self.jasper = None
+        if self.jasper_mod:
+            try:
+                self.jasper = self.jasper_mod.Engine(notes_dir=fs.NOTES)
+            except Exception:
+                self.jasper = None
         _get = pygame.event.get
 
         def get(*a, **k):
@@ -337,7 +371,11 @@ class App2(fs.App):
         if time.time() - getattr(self, "_sync_t", 0) > 10:
             self._sync = "SYNC ON" if fs.run(["pgrep", "-x", "syncthing"]) else "SYNC OFF"
             self._sync_t = time.time()
-        self.text(f"{self._sync}  |  voice {self.voice.status}  |  v{fs.VERSION}", (16, 446), 17, fs.MID)
+        j = f"  |  JASPER {getattr(self.jasper_mod, '__version__', '')}" if self.jasper else ""
+        line, size = f"{self._sync}  |  voice {self.voice.status}  |  v{fs.VERSION}{j}", 17
+        while size > 10 and fs.font(size).size(line)[0] > fs.W - 336:   # keep clear of UPDATE
+            size -= 1
+        self.text(line, (16, 446), size, fs.MID)
         self.button((fs.W - 316, 436, 148, 38), "UPDATE", self.update_app, size=18)
         self.button((fs.W - 160, 436, 148, 38), "THEME", self.open_theme, size=18)
 
@@ -530,6 +568,37 @@ class App2(fs.App):
         if 0 <= over < 10 and int(over * 2) % 2 == 0:
             pygame.draw.rect(self.s, fs.WARN, (0, 0, fs.W, fs.H), 12)
 
+    def refresh_sys(self):
+        super().refresh_sys()
+        self.sysinfo["JASPER"] = self.jasper_label()
+
+    def jasper_label(self):
+        if self.jasper:
+            return "v" + getattr(self.jasper_mod, "__version__", "?") + " loaded"
+        return "installed, didn't load" if os.path.isdir(JASPER_DIR) else "not installed"
+
+    def jasper_install(self):
+        """One tap from SETTINGS: clone JASPER into ~/jasper and restart. No typing on the Pi."""
+        if self.jasper or self.updating:
+            return
+        if os.path.isdir(JASPER_DIR):
+            self.say("~/jasper is there but didn't load.", fs.WARN, 3)
+            return
+        if not self.ask_confirm("jasper", "Tap again to download JASPER"):
+            return
+        self.updating = True
+        self.say("Getting JASPER...", fs.WARN, 60)
+
+        def work():
+            r = subprocess.run(["git", "clone", "--depth", "1", JASPER_URL, JASPER_DIR],
+                               capture_output=True, text=True, timeout=120)
+            if r.returncode == 0:
+                fs.post("update", msg="JASPER installed. Restarting...", restart=True)
+            else:
+                offline = "resolve host" in r.stderr or "unable to access" in r.stderr
+                fs.post("update", msg="No internet. Check Wi-Fi." if offline else "Couldn't get JASPER.", restart=False)
+        threading.Thread(target=work, daemon=True).start()
+
     # ----- SETTINGS
     def open_settings(self):
         self.mode = "settings"
@@ -561,6 +630,11 @@ class App2(fs.App):
                         active=m == cur, size=24)
         self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
         self.button((12, 314, 380, 62), "HOME LAYOUT", self.open_layout, size=22)
+        if self.jasper:
+            label = "JASPER " + getattr(self.jasper_mod, "__version__", "") + " LOADED"
+        else:
+            label = "GET JASPER (add-on)" if not os.path.isdir(JASPER_DIR) else "JASPER DIDN'T LOAD"
+        self.button((404, 314, 384, 62), label, self.jasper_install, size=22, active=bool(self.jasper))
         y = fs.H - 74
         self.button((12, y, 200, 62), "< HOME", self.go_home)
         self.button((224, y, 200, 62), "THEME", self.open_theme)
@@ -1054,26 +1128,27 @@ class App2(fs.App):
 
         def work():
             try:
-                fs.run(["git", "-C", REPO, "config", "core.fileMode", "false"])   # ignore chmod-only changes
                 # Python rewrites its cache files; drop those local changes so they can't block the pull
                 fs.run(["git", "-C", REPO, "checkout", "--", "pi/__pycache__"])
-                old = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
-                r = subprocess.run(["git", "-C", REPO, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
-                new = fs.run(["git", "-C", REPO, "rev-parse", "HEAD"])
+                ok, changed, log = git_pull(REPO)
+                j_ok, j_changed = True, False
+                if os.path.isdir(os.path.join(JASPER_DIR, ".git")):   # the JASPER add-on updates with the app
+                    j_ok, j_changed, j_log = git_pull(JASPER_DIR)
+                    log += "\n" + j_log
                 try:   # full result, readable on the phone: FieldNotes/settings/update-log.txt
                     with open(os.path.join(fs.NOTES, "settings", "update-log.txt"), "w") as f:
-                        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}  exit {r.returncode}\n"
-                                f"before {old[:7]}  after {new[:7]}\n\n{r.stdout}\n{r.stderr}")
+                        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}\n\n{log}")
                 except OSError:
                     pass
-                if r.returncode != 0:
-                    err = (r.stderr.strip().splitlines() or ["unknown error"])[-1][:38]
-                    offline = "resolve host" in r.stderr or "unable to access" in r.stderr
+                if not ok:
+                    offline = "resolve host" in log or "unable to access" in log
+                    err = [ln for ln in log.splitlines() if ln.strip()][-1][:38]
                     fs.post("update", msg="No internet. Check Wi-Fi." if offline else "Update failed: " + err, restart=False)
-                elif old == new:
-                    fs.post("update", msg="Already up to date.", restart=False)
+                elif changed or j_changed:
+                    note = "" if j_ok else " (JASPER update failed)"
+                    fs.post("update", msg="Updated" + note + ". Restarting...", restart=True)
                 else:
-                    fs.post("update", msg="Updated. Restarting...", restart=True)
+                    fs.post("update", msg="Already up to date." if j_ok else "JASPER update failed.", restart=False)
             except Exception:
                 fs.post("update", msg="Update failed.", restart=False)
         threading.Thread(target=work, daemon=True).start()
