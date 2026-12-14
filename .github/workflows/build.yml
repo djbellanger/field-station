@@ -19,6 +19,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # JASPER's engine is bundled into the app as Python (see app/build.gradle.kts)
+      - uses: actions/checkout@v4
+        with:
+          repository: djbellanger/JASPER
+          path: jasper-repo
+
+      - name: JASPER engine into the app (only the package, not the tests or git files)
+        run: mkdir -p jasper-src && cp -r jasper-repo/jasper jasper-src/ && rm -rf jasper-repo
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
