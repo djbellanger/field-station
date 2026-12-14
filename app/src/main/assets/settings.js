@@ -18,6 +18,11 @@
     const days = DAYS.filter(d => want.has(d));
     return {days: days.length ? days : DAYS.slice(), what: m[2].trim()};
   }
+  // "Work !10" -> {what: "Work", remind: 10}; "!now" is 0; no marker is null (#34, same as SharedSettings.java)
+  function remindOf(what) {
+    const m = what.match(/\s*!(now|\d{1,3})$/);
+    return m ? {what: what.slice(0, m.index).trim(), remind: m[1] === "now" ? 0 : +m[1]} : {what, remind: null};
+  }
   window.FSSettings = {
     read,
     write: (name, text) => FS.writeSetting(name, text),
@@ -25,11 +30,12 @@
       .filter(l => l.startsWith("- ") && l.slice(2).trim()).map(l => l.slice(2).trim()),
     DAYS,
     blockDays,
+    remindOf,
     // Blocks for one day (3-letter name, default today), sorted by time. Same as pi/run.py today_blocks(day).
     todayBlocks: day => {
       day = day || DAYS[(new Date().getDay() + 6) % 7];
       return read("today.md").split(/\r?\n/).map(l => l.match(/^\s*(\d{1,2}):(\d{2})\s+(.+)$/)).filter(Boolean)
-        .map(m => ({m, ...blockDays(m[3].trim())})).filter(b => b.days.includes(day) && b.what)
+        .map(m => ({m, ...blockDays(remindOf(m[3].trim()).what)})).filter(b => b.days.includes(day) && b.what)
         .map(({m, what}) => ({min: +m[1] * 60 + +m[2], time: String(+m[1]).padStart(2, "0") + ":" + m[2], what}))
         .sort((a, b) => a.min - b.min || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0));
     },

@@ -104,9 +104,15 @@ public class MainActivity extends Activity {
         else pendingOpen = open;
     }
 
+    /** Re-reads today.md and sets the next reminder alarm, off the UI thread (the file can be slow to read). */
+    void rescheduleReminders() {
+        new Thread(() -> Reminders.schedule(MainActivity.this, System.currentTimeMillis())).start();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        rescheduleReminders();
         if (pageReady) js("window.nativeResume && nativeResume()");
         if (pendingInstall) {
             if (getPackageManager().canRequestPackageInstalls()) installUpdate();
@@ -281,8 +287,26 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public boolean writeSetting(String name, String text) {
             boolean ok = SharedSettings.write(MainActivity.this, name, text);
-            if (ok && "today.md".equals(name)) TodayWidget.refresh(MainActivity.this);
+            if (ok && "today.md".equals(name)) {
+                TodayWidget.refresh(MainActivity.this);
+                rescheduleReminders();
+            }
             return ok;
+        }
+
+        /** Schedule reminders (#34): quiet mode switch, phone only. */
+        @JavascriptInterface public boolean remindQuiet() { return Reminders.quiet(MainActivity.this); }
+
+        @JavascriptInterface public void setRemindQuiet(boolean q) {
+            new Thread(() -> Reminders.setQuiet(MainActivity.this, q)).start();
+        }
+
+        /** Called when a block gets a reminder: asks for notification permission the first time. */
+        @JavascriptInterface public void askNotify() {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 8));
+            }
         }
 
         /** Spin timer: alarm + notification at whenMillis. Asks for notification permission the first time. */
