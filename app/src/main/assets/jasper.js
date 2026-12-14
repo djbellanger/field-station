@@ -52,15 +52,10 @@
   after.parentNode.insertBefore(tab, after.nextSibling);
 
   // Phone assistant setup: once JASPER is the phone's assistant, long-press power opens it over any app
+  // The phone-assistant part lives in the separate JASPER app now
   function renderAssist() {
-    const el = $("#jp-assist");
-    if (!FS.jasperIsAssistant) { el.innerHTML = ""; return }
-    let on = false;
-    try { on = FS.jasperIsAssistant() } catch (e) {}
-    el.innerHTML = on
-      ? `<p class="hint">JASPER is your phone's assistant. Long-press power (or swipe up from a bottom corner) to talk from anywhere.</p>`
-      : `<div class="row"><button id="jp-make" class="save" style="flex:1 1 100%">Make JASPER your phone's assistant</button></div>
-         <p class="hint">Then long-press power to talk to JASPER from any app. Pick <b>JASPER</b> under <b>Digital assistant app</b>. You can switch back any time in the same place.</p>`;
+    $("#jp-assist").innerHTML = `<p class="hint">Want JASPER on long-press power, over any app? Get the <b>JASPER app</b>
+      (JASPER.apk on github.com/djbellanger/JASPER/releases). It's becoming JASPER's home on the phone; this tab will talk to it.</p>`;
   }
 
   function render() {
@@ -145,12 +140,9 @@
   $("#jp-chips").onclick = e => { const b = e.target.closest("[data-ask]"); if (b) ask(b.dataset.ask) };
   $("#jp-speak").onclick = () => {
     speak = !speak; store.set("fs_jasper_speak", speak);
-    if (FS.setJasperSpeak) FS.setJasperSpeak(speak);
     if (!speak && FS.hush) FS.hush();
     render();
   };
-  sec.addEventListener("click", e => { if (e.target.id === "jp-make" && FS.jasperMakeAssistant) FS.jasperMakeAssistant() });
-  if (FS.setJasperSpeak) FS.setJasperSpeak(speak);
   // Coming back from Settings: show whether it worked
   const baseResume = window.nativeResume;
   window.nativeResume = () => { if (baseResume) baseResume(); if (sec.classList.contains("show")) renderAssist() };

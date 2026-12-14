@@ -31,7 +31,7 @@ import java.util.ArrayList;
 
 /** Hosts the Field Station screens (assets/index.html) and gives them the FieldNotes folder, voice and camera. */
 public class MainActivity extends Activity {
-    static final int REQ_FOLDER = 1, REQ_VOICE = 2, REQ_FILE = 3, REQ_CAMERA = 4, REQ_MIC = 8;
+    static final int REQ_FOLDER = 1, REQ_VOICE = 2, REQ_FILE = 3, REQ_CAMERA = 4;
 
     WebView web;
     ValueCallback<Uri[]> fileCallback;
@@ -183,30 +183,6 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (tts != null) tts.shutdown();
         super.onDestroy();
-    }
-
-    void openAssistantSettings() {
-        Intent[] tries = {
-                new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
-                new Intent("android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
-                new Intent(Settings.ACTION_SETTINGS)};
-        for (Intent i : tries) {
-            try {
-                startActivity(i);
-                Toast.makeText(this, "Pick JASPER under Digital assistant app", Toast.LENGTH_LONG).show();
-                return;
-            } catch (ActivityNotFoundException e) {
-                // try the next one
-            }
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
-        super.onRequestPermissionsResult(req, perms, results);
-        if (req != REQ_MIC) return;
-        if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) openAssistantSettings();
-        else js("window.FS && FS.toast && FS.toast('JASPER needs the microphone to listen.')");
     }
 
     void js(String code) {
@@ -385,29 +361,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void say(String text) { speak(text); }
-
-        /** Speak replies ON/OFF, shared with the assistant panel. */
-        @JavascriptInterface public void setJasperSpeak(boolean on) {
-            getSharedPreferences("jasper", MODE_PRIVATE).edit().putBoolean("speak", on).apply();
-        }
-
-        /** True if JASPER is the phone's digital assistant (long-press power opens it). */
-        @JavascriptInterface public boolean jasperIsAssistant() {
-            if (Build.VERSION.SDK_INT < 29) return false;
-            android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
-            return rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);
-        }
-
-        /** Asks for the microphone if needed, then opens the phone's "Digital assistant app" setting. */
-        @JavascriptInterface public void jasperMakeAssistant() {
-            runOnUiThread(() -> {
-                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                } else {
-                    openAssistantSettings();
-                }
-            });
-        }
 
         @JavascriptInterface public void hush() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
 
