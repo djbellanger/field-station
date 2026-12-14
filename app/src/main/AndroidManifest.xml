@@ -15,6 +15,9 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -127,6 +130,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_tile_talk" />
+        </receiver>
+        <receiver
+            android:name=".TileWidget$Jasper"
+            android:label="JASPER"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile_jasper" />
         </receiver>
         <receiver
             android:name=".TileWidget$Photo"

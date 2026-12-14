@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -36,6 +37,9 @@ public class MainActivity extends Activity {
     ValueCallback<Uri[]> fileCallback;
     boolean pageReady;
     String pendingOpen;
+    TextToSpeech tts;
+    boolean ttsReady;
+    String ttsWaiting;
     boolean pendingInstall;
 
     @Override
@@ -61,7 +65,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js','jasper.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -155,6 +159,30 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.nativeBack ? nativeBack() : false", value -> {
             if (!"true".equals(value)) MainActivity.super.onBackPressed();
         });
+    }
+
+    /** Speaks a reply out loud (JASPER). Starts the phone's text-to-speech the first time. */
+    void speak(String text) {
+        runOnUiThread(() -> {
+            if (tts == null) {
+                ttsWaiting = text;
+                tts = new TextToSpeech(this, status -> {
+                    ttsReady = status == TextToSpeech.SUCCESS;
+                    if (ttsReady && ttsWaiting != null) tts.speak(ttsWaiting, TextToSpeech.QUEUE_FLUSH, null, "jasper");
+                    ttsWaiting = null;
+                });
+            } else if (ttsReady) {
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jasper");
+            } else {
+                ttsWaiting = text;
+            }
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
     }
 
     void js(String code) {
@@ -320,6 +348,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void spinCancel() { SpinTimer.cancel(MainActivity.this); }
 
+        /** JASPER: starts the engine in the background, then calls onJasperReady(version); "" = not in this build. */
+        @JavascriptInterface public void jasperStart() {
+            new Thread(() -> js("window.onJasperReady && onJasperReady("
+                    + JSONObject.quote(Jasper.version(MainActivity.this)) + ")")).start();
+        }
+
+        /** JASPER: one request. The result comes back through onJasper(json). */
+        @JavascriptInterface public void jasperAsk(String text) {
+            new Thread(() -> js("window.onJasper && onJasper("
+                    + JSONObject.quote(Jasper.ask(MainActivity.this, text)) + ")")).start();
+        }
+
+        @JavascriptInterface public void say(String text) { speak(text); }
+
+        @JavascriptInterface public void hush() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
+
         /** Status check: TCP connect to host:port (2 s timeout), same as the Pi's probe().
          *  Answers through window.onStatus(id, ok, ms) because it needs the network. */
         @JavascriptInterface public void probe(String id, String host, int port) {
@@ -368,11 +412,15 @@ public class MainActivity extends Activity {
             return b == null ? "" : "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP);
         }
 
-        @JavascriptInterface public void startVoice() {
+        @JavascriptInterface public void startVoice() { listen("Speak your note"); }
+
+        /** Voice typing with a custom prompt. The words come back through onVoice(text). */
+        @JavascriptInterface public void listen(String prompt) {
             runOnUiThread(() -> {
+                if (tts != null) tts.stop();
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your note");
+                i.putExtra(RecognizerIntent.EXTRA_PROMPT, prompt == null ? "Speak" : prompt);
                 try {
                     startActivityForResult(i, REQ_VOICE);
                 } catch (ActivityNotFoundException e) {

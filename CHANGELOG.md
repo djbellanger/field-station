@@ -8,6 +8,9 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Schedule reminders: in the schedule editor, **Remind me** Off / Start / 5 / 10 / 15 min before. The phone shows "Now: Gym" or "In 10 min: Work" on the block's days; tap it to open Today. Asks once for notification permission. Saved in `today.md` as `!now` or `!10` at the end of the line, so you can also type it in Obsidian. The Today tab, the widgets and the Pi hide the marker (#34)
 - Reminders: ON / QUIET switch on the schedule list (phone only) (#34)
 - Reminders keep working with the app closed, after a restart and after an app update. Blocks changed on the Pi are picked up within 30 minutes, or right away when you open the app (#34)
+- JASPER tab: type or tap **Talk to JASPER** and say "what's next", "read my loops", "close loop car", "spin", "start timer 10 minutes" or "help". Answers show as a chat and are spoken out loud (**Speak replies** ON/OFF). Anything that isn't a command is saved as a quick note. Same engine as the Pi, built into the app, works offline (#18)
+- JASPER home screen tile: one tap opens JASPER and starts listening (#18)
+- "start timer" from JASPER sets the same alarm as Spin (#18)
 
 ## Android v1.1.0 (2026-12-13)
 
