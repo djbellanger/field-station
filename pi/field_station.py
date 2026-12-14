@@ -2,7 +2,7 @@
 """Field Station UI v1.0
 Touchscreen field notes for the Pi 3B+ and the WildBerry 5" DSI screen (800x480).
 Notes save as markdown in ~/FieldNotes (same format as Field Notes v0.1),
-photos go in ~/FieldNotes/photos, and Syncthing carries both to the phone.
+and Syncthing carries them to the phone. Photos are taken on the phone (the Pi camera was cut Dec 9, 2026).
 Exit with ESC on the home screen or SYSTEM > EXIT APP."""
 import os, sys, re, json, time, datetime, threading, subprocess, socket, shutil, signal
 
@@ -54,7 +54,6 @@ _fs_cursor()
 VERSION = "1.1"
 W, H = 800, 480
 NOTES = os.path.expanduser("~/FieldNotes")
-PHOTOS = os.path.join(NOTES, "photos")
 STATE = os.path.join(NOTES, ".state.json")
 MODEL = os.path.expanduser("~/models/vosk-model-small-en-us-0.15")
 WAV = "/tmp/fieldstation_voice.wav"
@@ -116,9 +115,11 @@ LABEL = {"who": "Who", "what": "What", "started": "Started", "where": "Where",
 FONT_PATHS = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
               "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
 _fonts = {}
+TEXT_SCALE = 1.0   # set from the text size setting (S / M / L)
 
 
 def font(size):
+    size = max(8, round(size * TEXT_SCALE))
     if size not in _fonts:
         f = None
         for p in FONT_PATHS:
@@ -127,6 +128,11 @@ def font(size):
                 break
         _fonts[size] = f or pygame.font.Font(None, int(size * 1.35))
     return _fonts[size]
+
+
+def fixed_font(size):
+    """A font that ignores the text size setting, for labels squeezed into small swatches."""
+    return font(size / TEXT_SCALE)
 
 
 def slug(text):
@@ -267,40 +273,6 @@ class Voice:
             post("voice", text="", error=f"Voice error: {e.__class__.__name__}")
 
 
-class Camera:
-    """Takes stills with picamera2. Stops the sensor between shots to save battery."""
-
-    def __init__(self):
-        self.cam = None
-        self.busy = False
-
-    def capture(self):
-        if self.busy:
-            return
-        self.busy = True
-        threading.Thread(target=self._capture, daemon=True).start()
-
-    def _capture(self):
-        try:
-            from picamera2 import Picamera2
-            if self.cam is None:
-                self.cam = Picamera2()
-                self.cam.configure(self.cam.create_still_configuration())
-            self.cam.start()
-            time.sleep(1.2)
-            os.makedirs(PHOTOS, exist_ok=True)
-            name = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + ".jpg"
-            path = os.path.join(PHOTOS, name)
-            self.cam.capture_file(path)
-            self.cam.stop()
-            post("photo", path=path, error=None)
-        except Exception:
-            self.cam = None
-            post("photo", path=None, error="Camera not found. Check the ribbon.")
-        finally:
-            self.busy = False
-
-
 # ---------------------------------------------------------------- app
 
 KB_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?"]
@@ -325,16 +297,7 @@ class App:
         self.busy_text = ""
         self.reset_note("problem")
         self.log_files, self.log_page, self.view_lines, self.view_top = [], 0, [], 0
-        self.thumbs = {}
         self.sysinfo, self.sys_t = {}, 0
-
-    def _check_camera(self):
-        try:
-            from picamera2 import Picamera2
-            info = Picamera2.global_camera_info()
-            self.cam_info = info[0].get("Model", "detected") if info else "not detected"
-        except Exception:
-            self.cam_info = "not detected"
 
     # ----- helpers
     def say(self, msg, color=None, secs=3):
@@ -348,8 +311,13 @@ class App:
         r = pygame.Rect(rect)
         pygame.draw.rect(self.s, color if active else fill, r, border_radius=8)
         pygame.draw.rect(self.s, border, r, 2, border_radius=8)
-        f = font(size)
         lines = label.split("\n")
+        f = font(size)
+        # shrink the label until it fits inside the button (matters at text size L)
+        while size > 8 and (max(f.size(ln)[0] for ln in lines) > r.w - 12 or
+                            len(lines) * f.get_linesize() > r.h - 4):
+            size -= 1
+            f = font(size)
         total = len(lines) * f.get_linesize()
         y = r.centery - total // 2
         for ln in lines:
@@ -389,7 +357,6 @@ class App:
         self.step = 0
         self.fields = {k: "" for k, _ in PROMPTS}
         self.body = ""
-        self.photos = []
         self.noticed = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         if kind == "problem":
             self.fields["where"] = self.state.get("last_where", "")
@@ -406,8 +373,8 @@ class App:
 
     def has_content(self):
         if self.kind == "quick":
-            return bool(self.body.strip() or self.photos)
-        return bool(self.photos or any(v.strip() for k, v in self.fields.items() if k != "where"))
+            return bool(self.body.strip())
+        return bool(any(v.strip() for k, v in self.fields.items() if k != "where"))
 
     def save_note(self):
         if not self.has_content():
@@ -425,10 +392,8 @@ class App:
                 save_state(self.state)
         else:
             first = self.body.strip().split("\n")[0][:40] if self.body.strip() else ""
-            title = first or ("Photo " + self.noticed[-5:] if self.photos else "Quick note")
+            title = first or "Quick note"
             body = f"# {title}\nNoticed: {self.noticed}\n\n{self.body.strip()}\n"
-        if self.photos:
-            body += "\nPhotos:\n" + "".join(f"![](photos/{os.path.basename(p)})\n" for p in self.photos)
         now = datetime.datetime.now()
         name = f"{now:%Y-%m-%d_%H%M}_{slug(title)}.md"
         path = os.path.join(NOTES, name)
@@ -458,13 +423,6 @@ class App:
             err = self.voice.start()
             if err:
                 self.say(err, WARN, 4)
-        self.dirty = True
-
-    def take_photo(self):
-        if self.camera.busy:
-            return
-        self.busy_text = "Taking photo..."
-        self.camera.capture()
         self.dirty = True
 
     def key_press(self, ch):
@@ -550,7 +508,7 @@ class App:
         # text box
         top = 92 if not kb else 84
         bottom = (H - 84) if not kb else (H - KB_H - 58)
-        box = pygame.Rect(12, top, W - 24 - (110 if self.photos and not kb else 0), bottom - top)
+        box = pygame.Rect(12, top, W - 24, bottom - top)
         pygame.draw.rect(self.s, PANEL, box, border_radius=8)
         pygame.draw.rect(self.s, OUTLINE or DIM, box, 2, border_radius=8)
         f = font(24 if not kb else 20)
@@ -564,12 +522,6 @@ class App:
             y += f.get_linesize()
         if not t and self.kind == "problem" and not kb:
             self.text("tap KEYS, or TALK and speak", (box.x + 12, box.bottom - 34), 18, DIM)
-        # photo thumbs
-        if self.photos and not kb:
-            for i, p in enumerate(self.photos[-3:]):
-                th = self.thumb(p)
-                if th:
-                    self.s.blit(th, (W - 112, top + i * 74))
         # recording / busy banner
         if self.voice.recording:
             secs = int(time.time() - self.voice.t0)
@@ -625,15 +577,6 @@ class App:
         self.shift = not self.shift
         self.dirty = True
 
-    def thumb(self, path):
-        if path not in self.thumbs:
-            try:
-                img = pygame.image.load(path)
-                self.thumbs[path] = pygame.transform.smoothscale(img, (100, 66))
-            except Exception:
-                self.thumbs[path] = None
-        return self.thumbs[path]
-
     # ----- log
     def open_log(self):
         files = sorted((f for f in os.listdir(NOTES) if f.endswith(".md")), reverse=True) if os.path.isdir(NOTES) else []
@@ -662,17 +605,18 @@ class App:
             r = pygame.Rect(12, y, W - 24, 58)
             pygame.draw.rect(self.s, PANEL, r, border_radius=8)
             pygame.draw.rect(self.s, OUTLINE or DIM, r, 2, border_radius=8)
+            ww = font(18).size(when)[0]
             f = font(22)
-            while f.size(label)[0] > W - 260 and len(label) > 4:
+            while f.size(label)[0] > W - 70 - ww and len(label) > 4:
                 label = label[:-2]
             self.text(label, (26, y + 15), 22)
-            self.text(when, (W - 210, y + 18), 18, MID)
+            self.text(when, (W - 26 - ww, y + 18), 18, MID)
             self.buttons.append((r, lambda f=fn: self.open_view(f)))
         y = H - 70
         self.button((12, y, 180, 58), "< HOME", self.go_home)
         self.button((W - 392, y, 180, 58), "PREV", lambda: self.page(-1, pages))
         self.button((W - 192, y, 180, 58), "NEXT", lambda: self.page(1, pages))
-        self.text(f"page {self.log_page + 1}/{pages}", (300, y + 18), 20, MID)
+        self.text(f"{self.log_page + 1}/{pages}", (300, y + 18), 20, MID, center=True)
 
     def page(self, d, pages):
         self.log_page = max(0, min(pages - 1, self.log_page + d))
@@ -737,10 +681,13 @@ class App:
             self.text(v[:40], (230, y), 22)
         y = H - 74
         bw = (W - 24 - 4 * 8) // 5
-        row = [("< HOME", self.go_home, None), ("THEME", self.open_theme, None), ("EXIT APP", self.exit_app, WARN),
+        row = [("< HOME", self.go_home, None), self.system_second() + (None,), ("EXIT APP", self.exit_app, WARN),
                ("REBOOT", self.reboot, WARN), ("POWER OFF", self.poweroff, RED)]
         for i, (label, cb, col) in enumerate(row):
             self.button((12 + i * (bw + 8), y, bw, 62), label, cb, col, size=20)
+
+    def system_second(self):
+        return ("THEME", self.open_theme)
 
     # ----- theme
     def open_theme(self):
@@ -757,7 +704,6 @@ class App:
             st["outline"] = outline
         apply_theme(st.get("theme", "wasteland"), st.get("dark", True), st.get("outline"))
         save_state(st)
-        self.thumbs = {}
         self.dirty = True
 
     def draw_theme(self):
@@ -835,14 +781,6 @@ class App:
                 self.set_text(t + sep + e.text)
             if e.error:
                 self.say(e.error, WARN)
-        elif e.kind == "photo":
-            self.busy_text = ""
-            if e.path:
-                self.photos.append(e.path)
-                self.say("Photo attached")
-                self.cam_info = "working"
-            else:
-                self.say(e.error, WARN, 4)
         self.dirty = True
 
     def handle_key(self, e):
