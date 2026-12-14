@@ -326,6 +326,11 @@ class App2(fs.App):
                 self.jasper = self.jasper_mod.Engine(notes_dir=fs.NOTES)
             except Exception:
                 self.jasper = None
+        self.jlisten = self.jscreen = None
+        self.jstatus = ""
+        self.jpaused_for_voice = False
+        if self.jasper and self.state.get("hey_jasper", True):
+            self.jasper_listen(True)
         _get = pygame.event.get
 
         def get(*a, **k):
@@ -343,6 +348,7 @@ class App2(fs.App):
                     elif e.type == pygame.MOUSEMOTION and e.buttons[0] and not getattr(e, "touch", False):
                         self.wheel_touch(self.to_local(e.pos))
             self.kb_repeat()
+            self.jasper_tick()
             return ev
         self._release_pending = False
         pygame.event.get = get
@@ -574,8 +580,49 @@ class App2(fs.App):
 
     def jasper_label(self):
         if self.jasper:
-            return "v" + getattr(self.jasper_mod, "__version__", "?") + " loaded"
+            v = "v" + getattr(self.jasper_mod, "__version__", "?")
+            if self.jlisten:
+                return v + ", " + (self.jstatus or "starting").replace("“", '"').replace("”", '"')
+            return v + " loaded" + (", Hey Jasper off" if not self.state.get("hey_jasper", True) else "")
         return "installed, didn't load" if os.path.isdir(JASPER_DIR) else "not installed"
+
+    # ----- Hey Jasper: always listening while Field Station runs, answers shown on screen (#37)
+    def jasper_listen(self, on):
+        """Start, pause or resume the listener. Needs JASPER 0.5 or newer; older ones just don't listen."""
+        try:
+            if on and not self.jlisten:
+                from jasper.listener import Listener
+                from jasper.screen import Overlay
+                self.jscreen = Overlay((fs.W, fs.H))
+                self.jlisten = Listener(self.jasper, on_event=lambda k, d: fs.post("jasper", what=k, data=d))
+                self.jlisten.start()
+            elif self.jlisten:
+                self.jlisten.pause(not on)
+                self.jstatus = "" if on else "Hey Jasper off"
+        except Exception as ex:
+            self.jlisten = None
+            self.jstatus = f"Hey Jasper failed: {ex.__class__.__name__}"
+
+    def jasper_toggle(self):
+        on = not self.state.get("hey_jasper", True)
+        self.set_pref("hey_jasper", on)
+        self.jasper_listen(on)
+        self.say("Hey Jasper on" if on else "Hey Jasper off", None, 2)
+
+    def jasper_tick(self):
+        if self.jscreen and self.jscreen.active:
+            self.dirty = True
+        if self.jpaused_for_voice and not self.voice.recording:
+            self.jpaused_for_voice = False
+            if self.jlisten and self.state.get("hey_jasper", True):
+                self.jlisten.pause(False)
+
+    def toggle_voice(self):
+        # VOICE NOTE needs the mic: JASPER lets go of it while recording
+        if not self.voice.recording and self.jlisten and not self.jpaused_for_voice:
+            self.jlisten.pause(True)
+            self.jpaused_for_voice = True
+        super().toggle_voice()
 
     def jasper_install(self):
         """One tap from SETTINGS: clone JASPER into ~/jasper and restart. No typing on the Pi."""
@@ -631,10 +678,12 @@ class App2(fs.App):
         self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
         self.button((12, 314, 380, 62), "HOME LAYOUT", self.open_layout, size=22)
         if self.jasper:
-            label = "JASPER " + getattr(self.jasper_mod, "__version__", "") + " LOADED"
+            on = self.state.get("hey_jasper", True)
+            self.button((404, 314, 384, 62), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
+                        size=22, active=on)
         else:
             label = "GET JASPER (add-on)" if not os.path.isdir(JASPER_DIR) else "JASPER DIDN'T LOAD"
-        self.button((404, 314, 384, 62), label, self.jasper_install, size=22, active=bool(self.jasper))
+            self.button((404, 314, 384, 62), label, self.jasper_install, size=22)
         y = fs.H - 74
         self.button((12, y, 200, 62), "< HOME", self.go_home)
         self.button((224, y, 200, 62), "THEME", self.open_theme)
@@ -978,6 +1027,11 @@ class App2(fs.App):
                     pygame.draw.line(self._scan, (0, 0, 0, a), (0, y), (fs.W, y))
                 self._scan_a = a
             self.s.blit(self._scan, (0, 0))
+        if self.jscreen:
+            try:
+                self.jscreen.draw(self.s)
+            except Exception:
+                self.jscreen = None
         if self.screen.get_size() == (fs.W, fs.H):
             self.screen.blit(self.s, (0, 0))
         else:
@@ -1040,6 +1094,9 @@ class App2(fs.App):
             x += w
 
     def click(self, pos):
+        if self.jscreen and self.jscreen.tap(pos):
+            self.dirty = True
+            return
         if self.mode == "wheel" and self.wheel_touch(pos):
             return
         if self.mode == "edit" and self.keyboard:
@@ -1154,10 +1211,19 @@ class App2(fs.App):
         threading.Thread(target=work, daemon=True).start()
 
     def handle_user(self, e):
+        if e.kind == "jasper":
+            if e.what == "status":
+                self.jstatus = e.data.get("text", "")
+            if self.jscreen:
+                self.jscreen.event(e.what, e.data)
+            self.dirty = True
+            return
         if e.kind == "update":
             self.updating = False
             self.say(e.msg, fs.WARN if not e.restart else None, 3)
             if e.restart:
+                if self.jlisten:
+                    self.jlisten.pause(True)
                 self.draw()
                 time.sleep(1.5)
                 pygame.quit()

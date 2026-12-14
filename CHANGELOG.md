@@ -44,6 +44,10 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - The home grid resizes to the tiles you show: one row for 5 or fewer, two rows for more, no empty spots (#3)
 - JASPER add-on: SETTINGS > GET JASPER downloads the JASPER engine into `~/jasper` and restarts (two taps, no typing). When it's there, the home status line and SYSTEM show its version. Without it, the app works exactly as before (#37)
 - UPDATE also updates JASPER when it's installed (#37)
+- **Hey Jasper** on the Pi: with JASPER installed, Field Station listens for "Hey Jasper" all the time. Say "Hey Jasper, what's next" and the answer shows in a card at the bottom of whatever screen you're on, with JASPER's glowing border while he listens. Tap the card to close it. "Hey Jasper, introduce yourself" plays JASPER's full-screen intro (#37)
+- SETTINGS: once JASPER is installed, its button turns Hey Jasper ON or OFF. SYSTEM shows what it's doing ("Say Hey Jasper", "No mic found", ...) (#37)
+- VOICE NOTE borrows the mic from JASPER while it records, then gives it back (#37)
+- The first start after updating installs JASPER's wake word spotter in the background (about 30 MB, needs internet). Until the next restart, Hey Jasper uses the voice note model, which is a bit looser (#37)
 
 ### Changed
 - SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
