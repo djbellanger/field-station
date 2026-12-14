@@ -42,6 +42,7 @@
       <button data-ask="spin">Spin</button><button data-ask="start timer 10 minutes">Timer 10 min</button>
       <button data-ask="help">Help</button></div>
     <div class="row"><button id="jp-speak"></button><button id="jp-clear">Clear chat</button></div>
+    <div id="jp-assist"></div>
     <p class="hint">Anything that isn't a command is saved as a quick note, so nothing you say is lost.</p></div>`;
   $("#v-setup").parentNode.insertBefore(sec, $("#v-setup"));
 
@@ -50,7 +51,20 @@
   tab.id = "tab-jasper"; tab.textContent = "JASPER";
   after.parentNode.insertBefore(tab, after.nextSibling);
 
+  // Phone assistant setup: once JASPER is the phone's assistant, long-press power opens it over any app
+  function renderAssist() {
+    const el = $("#jp-assist");
+    if (!FS.jasperIsAssistant) { el.innerHTML = ""; return }
+    let on = false;
+    try { on = FS.jasperIsAssistant() } catch (e) {}
+    el.innerHTML = on
+      ? `<p class="hint">JASPER is your phone's assistant. Long-press power (or swipe up from a bottom corner) to talk from anywhere.</p>`
+      : `<div class="row"><button id="jp-make" class="save" style="flex:1 1 100%">Make JASPER your phone's assistant</button></div>
+         <p class="hint">Then long-press power to talk to JASPER from any app. Pick <b>JASPER</b> under <b>Digital assistant app</b>. You can switch back any time in the same place.</p>`;
+  }
+
   function render() {
+    renderAssist();
     $("#jp-ver").textContent = ready === null ? "starting..." : ready ? "v" + ready : "not in this build";
     $("#jp-speak").textContent = "Speak replies: " + (speak ? "ON" : "OFF");
     $("#jp-speak").classList.toggle("on", speak);
@@ -129,7 +143,17 @@
   $("#jp-send").onclick = () => { ask($("#jp-in").value); $("#jp-in").value = "" };
   $("#jp-in").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#jp-send").click() } });
   $("#jp-chips").onclick = e => { const b = e.target.closest("[data-ask]"); if (b) ask(b.dataset.ask) };
-  $("#jp-speak").onclick = () => { speak = !speak; store.set("fs_jasper_speak", speak); if (!speak && FS.hush) FS.hush(); render() };
+  $("#jp-speak").onclick = () => {
+    speak = !speak; store.set("fs_jasper_speak", speak);
+    if (FS.setJasperSpeak) FS.setJasperSpeak(speak);
+    if (!speak && FS.hush) FS.hush();
+    render();
+  };
+  sec.addEventListener("click", e => { if (e.target.id === "jp-make" && FS.jasperMakeAssistant) FS.jasperMakeAssistant() });
+  if (FS.setJasperSpeak) FS.setJasperSpeak(speak);
+  // Coming back from Settings: show whether it worked
+  const baseResume = window.nativeResume;
+  window.nativeResume = () => { if (baseResume) baseResume(); if (sec.classList.contains("show")) renderAssist() };
   $("#jp-clear").onclick = () => { chat = []; store.set("fs_jasper_chat", chat); render() };
 
   // Other tabs hide this screen; Back goes to Capture
