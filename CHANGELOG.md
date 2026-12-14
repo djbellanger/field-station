@@ -33,6 +33,29 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Real version numbers: the app is now versioned 1.1.0 instead of `1.0.<build number>`. Test builds are published as pre-releases named `android-v1.1.0-dev.<build>`; a full `android-v1.1.0` release is published only when its section is added here (#21)
 - Pi-only and docs-only pushes no longer build an Android release (#19)
 
+## Pi: unreleased (v2.2.0)
+
+### Added
+- SETTINGS screen (from SYSTEM or THEME). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
+- Spin timer length: 5, 10, 15 or 25 minutes, set in SETTINGS (#4)
+- When a Spin timer ends, the screen edge flashes for 10 seconds, on whatever screen you're on (#4)
+- HOME LAYOUT screen (from SETTINGS or THEME): show or hide each home tile, move tiles up or down, and give any tile its own color or the theme color. SYSTEM can't be hidden. RESET LAYOUT puts it back (#3)
+- The home grid resizes to the tiles you show: one row for 5 or fewer, two rows for more, no empty spots (#3)
+- JASPER add-on: SETTINGS > GET JASPER downloads the JASPER engine into `~/jasper` and restarts (two taps, no typing). When it's there, the home status line and SYSTEM show its version. Without it, the app works exactly as before (#37)
+- UPDATE also updates JASPER when it's installed (#37)
+
+### Changed
+- SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
+
+### Removed
+- Dead camera code (the camera was cut on Dec 9). Notes with photos from the phone still show their photo lines. The app no longer looks for picamera2 (#5)
+
+### Fixed
+- The last color swatch on THEME (ALERT) ran off the right edge of the screen
+- NOTE LOG: dates no longer get cut off, and the page number no longer sits under PREV
+- A Python cache file was stored in git; the Pi rewrote it, which could make UPDATE fail. It is no longer tracked
+- UPDATE drops Python cache changes before pulling, and saves the full result to `settings/update-log.txt` so you can read it on the phone
+
 ## Pi v2.1.2 (2026-12-13)
 
 ### Changed

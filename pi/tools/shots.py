@@ -61,6 +61,15 @@ def main():
         app.spin_start()
         app.spin["t0"] = time.time() - 125
 
+    def spin_ended():
+        app.open_spin()
+        app.spin_start()
+        app.spin["t0"] = time.time() - app.spin["secs"] - 0.1
+
+    def custom_layout():
+        order = ["spin", "today", "loops", "quick", "problem", "voice", "pad", "log", "status", "system"]
+        run.save_layout(app.state, order, {"voice", "pad", "status"}, {"spin": (255, 120, 200), "today": (90, 170, 255)})
+
     def status_ready():
         app.open_status()
         app.stat = {n: run.probe(h, p) for n, h, p in run.status_checks()}
@@ -87,7 +96,42 @@ def main():
         ("medic_light_problem", lambda: (app.set_theme("medic", False), app.open_note("problem"))),
         ("night_loops", lambda: (app.set_theme("night", True), app.open_loops())),
         ("reset_home", lambda: (app.set_theme("wasteland", True, None), app.go_home())),
+        ("settings", app.open_settings),
+        ("layout", app.open_layout),
+        ("layout_custom", lambda: (custom_layout(), app.open_layout())),
+        ("home_custom", app.go_home),
+        ("wheel_tile", lambda: app.open_wheel("tile:spin", (255, 120, 200), "layout")),
+        ("home_three", lambda: (run.save_layout(app.state, run.TILE_IDS, {"problem", "voice", "pad", "loops",
+                                                                         "today", "log", "status"}, {}),
+                                app.go_home())),
+        ("home_reset", lambda: (app.state.pop("layout", None), app.go_home())),
+        ("spin_ended_flash", spin_ended),
     ]
+    def add_jasper():
+        # a stand-in JASPER in ~/jasper (HOME is a temp folder here), loaded the same way the app does at start
+        pkg = os.path.join(run.JASPER_DIR, "jasper")
+        os.makedirs(pkg, exist_ok=True)
+        with open(os.path.join(pkg, "__init__.py"), "w") as f:
+            f.write("__version__ = '0.1.0'\n\nclass Engine:\n    def __init__(self, notes_dir):\n"
+                    "        self.notes_dir = notes_dir\n")
+        app.jasper_mod = run.load_jasper()
+        app.jasper = app.jasper_mod.Engine(notes_dir=fs.NOTES)
+        app.sys_t = 0
+        app.spin = None
+
+    steps += [
+        ("jasper_home", lambda: (add_jasper(), app.go_home())),
+        ("jasper_settings", app.open_settings),
+        ("jasper_system", app.open_system),
+    ]
+    # every screen again at text size L (nothing should spill out of its button), then S
+    big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
+           "spin_running", "today", "status", "system", "theme", "settings", "layout"]
+    by_name = dict(steps)
+    steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
+    steps += [("large_" + n, by_name[n]) for n in big]
+    steps.append(("small_home", lambda: (app.set_pref("text_size", "S"), app.go_home())))
+    steps.append(("medium_home", lambda: (app.set_pref("text_size", "M"), app.go_home())))
     os.makedirs(OUT, exist_ok=True)
     failed = []
     for name, act in steps:
