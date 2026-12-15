@@ -10,6 +10,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Reminders keep working with the app closed, after a restart and after an app update. Blocks changed on the Pi are picked up within 30 minutes, or right away when you open the app (#34)
 - JASPER is its own app now (github.com/djbellanger/JASPER). Field Station has no JASPER tab or tile: you reach JASPER by voice (long-press power once JASPER is your phone's assistant), and notes JASPER makes show up here through FieldNotes (#18)
 - New **JASPER** theme on the Style tab: JASPER's dark navy, cyan and gold, in dark and light, and on the widgets too. Phone only for now; the Pi shows Wasteland if JASPER is picked (#32)
+- **Calendar** widget: your month from the phone's calendars, so Google Calendar events show up, in your Field Station theme and colors. Each event keeps its calendar color as a small bar. Today is circled. < and > change month, tap the month name to come back to this month. Tap a day to open it in your calendar app, + to add an event there. Fits more events per day when you make it taller. Asks once for calendar permission (tap "Tap here to show your events"). Updates within seconds when a calendar changes and at midnight (#38)
 
 ## Android v1.1.0 (2026-12-13)
 
