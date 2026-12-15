@@ -149,7 +149,7 @@ pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padd
   <div class="block" style="margin-top:0"><h2>Theme</h2><div class="themes" id="themes"></div></div>
   <div class="toggle"><button id="b-dark" style="flex:1"></button><button id="b-reset" style="flex:1">Reset to Wasteland</button></div>
   <div class="block"><h2>Outline colour</h2><div class="outl" id="outl"></div></div>
-  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same themes under THEME. Themes you make on the Pi with NEW THEME show up here too.</p>
+  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same themes under THEME. Themes you make with New theme, here or on the Pi, show on both.</p>
 </section>
 
 <style>
@@ -402,7 +402,8 @@ window.getLook=()=>JSON.parse(JSON.stringify(look));
 window.getThemes=()=>THEMES;   // the live list, so theme.js can add themes made on the Pi
 window.putLook=o=>{look=Object.assign({theme:"wasteland",dark:true,outline:null},o);applyLook();if(view==="style")renderStyle()};
 function renderStyle(){
-  $("#themes").innerHTML=THEMES.map(t=>{const p=(look.dark?t[3]:t[4]).map(H);
+  $("#themes").innerHTML=THEMES.map(t=>{const ov=(window.FSTheme&&FSTheme.overrides({theme:t[0],dark:look.dark}))||{};
+    const p=(look.dark?t[3]:t[4]).map((c,i)=>H(ov[i]||c));   // cards show your color changes
     return `<button class="th${t[0]===look.theme?" sel":""}" data-theme-key="${t[0]}" style="background:${p[0]};color:${p[2]};border-color:${p[4]};font-family:${t[6].replace(/"/g,"'")}"><span><b>${t[1]}</b><br><small>${t[2]}</small></span><span class="sw">${p.slice(2).map(c=>`<i style="background:${c}"></i>`).join("")}</span></button>`}).join("");
   $("#outl").innerHTML=OUTL.map(([n,c])=>`<button aria-label="${n} outline" data-outl="${c||""}" class="${(look.outline||"")===(c||"")?"on":""}">${c?`<i style="background:${c}"></i>`:"Auto"}</button>`).join("");
   $("#b-dark").textContent="Dark mode: "+(look.dark?"on":"off");$("#b-dark").classList.toggle("on",look.dark);
