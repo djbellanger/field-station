@@ -11,6 +11,8 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - JASPER is its own app now (github.com/djbellanger/JASPER). Field Station has no JASPER tab or tile: you reach JASPER by voice (long-press power once JASPER is your phone's assistant), and notes JASPER makes show up here through FieldNotes (#18)
 - New **JASPER** theme on the Style tab: JASPER's dark navy, cyan and gold, in dark and light, and on the widgets too. The Pi has it too (Pi v2.2) (#32)
 - **Calendar** widget: your month from the phone's calendars, so Google Calendar events show up, in your Field Station theme and colors. Each event keeps its calendar color as a small bar. Today is circled. < and > change month, tap the month name to come back to this month. Tap a day to open it in your calendar app, + to add an event there. Fits more events per day when you make it taller. Asks once for calendar permission (tap "Tap here to show your events"). Updates within seconds when a calendar changes and at midnight (#38)
+- Calendar widget: pick which calendars show. Setup tab > **Calendar widget** lists every calendar on the phone by account; tap one to turn it on or off. The widget's new menu button (the three lines next to the month) opens it. The first time, calendars hidden in your calendar app start off (#38)
+- Calendar widget: busy days no longer cut off the "+2 more" line (#38)
 - **New theme** on the Style tab, same as the Pi: the first card makes your own theme. Name it and tap Save; it starts black and white. Tap a color to change it. Rename theme and Delete theme (asks twice) show under Colors while your theme is picked. Themes made on either device show on both, with your colors, and on the widgets (#31)
 - Theme cards show the colors you changed (#31)
 
