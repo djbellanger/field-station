@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
             });
         }
         pendingOpen = getIntent().getStringExtra("open");
+        askFromWidget(getIntent());
         web.loadUrl("file:///android_asset/index.html");
     }
 
@@ -98,10 +99,25 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        askFromWidget(intent);
         String open = intent.getStringExtra("open");
         if (open == null) return;
         if (pageReady) js("window.nativeOpen && nativeOpen(" + JSONObject.quote(open) + ")");
         else pendingOpen = open;
+    }
+
+    /** The calendar widget's "Tap here to show your events": asks for calendar permission. */
+    void askFromWidget(Intent intent) {
+        if (!"calendar".equals(intent.getStringExtra("ask"))) return;
+        intent.removeExtra("ask");
+        if (CalendarWidget.allowed(this)) CalendarWidget.refresh(this);
+        else requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR}, 9);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 9) CalendarWidget.refresh(this);
     }
 
     /** Re-reads today.md and sets the next reminder alarm, off the UI thread (the file can be slow to read). */
@@ -278,6 +294,7 @@ public class MainActivity extends Activity {
             TodoWidget.refresh(app);
             DuoWidget.refresh(app);
             QuickNoteWidget.refresh(app);
+            CalendarWidget.refresh(app);
         }
 
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }
