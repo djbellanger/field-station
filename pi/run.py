@@ -341,6 +341,15 @@ class App2(fs.App):
             ev = _get(*a, **k)
             if any(e.type in (pygame.FINGERUP, pygame.MOUSEBUTTONUP) for e in ev):
                 self._release_pending = True
+            queued, self._tq = self._tq, []
+            for e in queued:
+                if getattr(self, "tdrag", None):
+                    self.theme_drag(e)
+            if self.mode == "theme":
+                self._tq = [e for e in ev if e.type in (pygame.FINGERMOTION, pygame.MOUSEMOTION,
+                                                        pygame.FINGERUP, pygame.MOUSEBUTTONUP)]
+            else:
+                self.tdrag = None
             if self.mode == "wheel" and time.time() - self.pick["t"] > 0.4:   # ignore the drag from the tap that opened it
                 for e in ev:
                     if e.type == pygame.FINGERMOTION:
@@ -351,6 +360,8 @@ class App2(fs.App):
             self.jasper_tick()
             return ev
         self._release_pending = False
+        self._tq = []
+        self.tdrag = None
         pygame.event.get = get
 
     # ----- home: the visible tiles, in the saved order, in one or two rows with no holes
@@ -837,14 +848,85 @@ class App2(fs.App):
         fs.save_state(self.state)
         self.dirty = True
 
+    # ----- THEME: a two-row strip of theme cards that scrolls sideways. Swipe it, or tap < >.
+    THEME_AREA = pygame.Rect(60, 54, 680, 192)
+    THEME_TW, THEME_TH, THEME_GAP = 150, 92, 8
+
+    def theme_max(self):
+        cols = (len(fs.THEMES) + 1) // 2
+        return max(0, cols * (self.THEME_TW + self.THEME_GAP) - self.THEME_GAP - self.THEME_AREA.w)
+
+    def theme_scroll_to_current(self):
+        """Open THEME with the theme in use on screen."""
+        keys = [t[0] for t in fs.THEMES]
+        cur = self.state.get("theme", "wasteland")
+        col = keys.index(cur) // 2 if cur in keys else 0
+        step = self.THEME_TW + self.THEME_GAP
+        off = getattr(self, "theme_off", 0)
+        if col * step < off or col * step + self.THEME_TW > off + self.THEME_AREA.w:
+            off = col * step - (self.THEME_AREA.w - self.THEME_TW) // 2
+        self.theme_off = max(0, min(self.theme_max(), off))
+
+    def open_theme(self):
+        self.tdrag = None
+        self.theme_scroll_to_current()
+        super().open_theme()
+
+    def theme_page(self, d):
+        step = self.THEME_TW + self.THEME_GAP
+        self.theme_off = max(0, min(self.theme_max(), getattr(self, "theme_off", 0) + d * step * 4))
+        self.dirty = True
+
+    def theme_at(self, pos):
+        """The theme card under a screen point, or None."""
+        if not self.THEME_AREA.collidepoint(pos):
+            return None
+        step = self.THEME_TW + self.THEME_GAP
+        x = pos[0] - self.THEME_AREA.x + getattr(self, "theme_off", 0)
+        y = pos[1] - self.THEME_AREA.y
+        col, row = x // step, y // (self.THEME_TH + self.THEME_GAP)
+        if x % step >= self.THEME_TW or row > 1 or y % (self.THEME_TH + self.THEME_GAP) >= self.THEME_TH:
+            return None
+        i = col * 2 + row
+        return fs.THEMES[i][0] if 0 <= i < len(fs.THEMES) else None
+
+    def theme_drag(self, e):
+        """Finger or mouse on the theme strip: drag scrolls it, a tap without a drag picks the theme."""
+        d = self.tdrag
+        if e.type == pygame.FINGERMOTION:
+            pos = (int(e.x * fs.W), int(e.y * fs.H))
+        elif e.type == pygame.MOUSEMOTION and e.buttons[0] and not getattr(e, "touch", False):
+            pos = self.to_local(e.pos)
+        elif e.type == pygame.FINGERUP or (e.type == pygame.MOUSEBUTTONUP and not getattr(e, "touch", False)):
+            self.tdrag = None
+            if not d["moved"]:
+                key = self.theme_at(d["start"])
+                if key:
+                    self.set_theme(key=key)
+            self.dirty = True
+            return
+        else:
+            return
+        dx = pos[0] - d["start"][0]
+        if abs(dx) > 14:
+            d["moved"] = True
+        if d["moved"]:
+            self.theme_off = max(0, min(self.theme_max(), d["off"] - dx))
+            self.dirty = True
+
     def draw_theme(self):
         st = self.state
         cur, dark = st.get("theme", "wasteland"), st.get("dark", True)
-        self.header("THEME", "dark mode" if dark else "light mode")
-        tw, th, gap = 150, 92, 8
+        more = self.theme_max() > 0
+        self.header("THEME", ("dark mode" if dark else "light mode") + ("  |  swipe for more" if more else ""))
+        area, tw, th, gap = self.THEME_AREA, self.THEME_TW, self.THEME_TH, self.THEME_GAP
+        off = getattr(self, "theme_off", 0)
+        self.s.set_clip(area)
         for i, t in enumerate(fs.THEMES):
-            x = 12 + (i % 5) * (tw + gap)
-            y = 54 + (i // 5) * (th + gap)
+            x = area.x + (i // 2) * (tw + gap) - off
+            y = area.y + (i % 2) * (th + gap)
+            if x + tw < area.x or x > area.right:
+                continue
             pal = t[2] if dark else t[3]
             r = pygame.Rect(x, y, tw, th)
             pygame.draw.rect(self.s, pal[0], r, border_radius=10)
@@ -855,7 +937,19 @@ class App2(fs.App):
                 self.s.blit(img, (r.centerx - img.get_width() // 2, y + 8 + j * 18))
             for k, c in enumerate(pal[2:7]):
                 pygame.draw.circle(self.s, c, (x + 30 + k * 22, y + th - 18), 6)
-            self.buttons.append((r, lambda k=t[0]: self.set_theme(key=k)))
+        self.s.set_clip(None)
+        if more:
+            max_off = self.theme_max()
+            self.button((12, area.y, 42, area.h), "<", lambda: self.theme_page(-1), size=24,
+                        color=fs.FG if off > 0 else fs.DIM)
+            self.button((area.right + 6, area.y, 42, area.h), ">", lambda: self.theme_page(1), size=24,
+                        color=fs.FG if off < max_off else fs.DIM)
+            # scroll bar under the strip: where you are in the list
+            track = pygame.Rect(area.x, area.bottom + 3, area.w, 5)
+            pygame.draw.rect(self.s, fs.DIM, track, border_radius=3)
+            bw = max(30, int(track.w * area.w / (area.w + max_off)))
+            bx = track.x + int((track.w - bw) * off / max_off)
+            pygame.draw.rect(self.s, fs.FG, (bx, track.y, bw, track.h), border_radius=3)
         # colors row: outline + the active theme's 7 colors, tap any to change it
         y, g = 256, 8
         w = (fs.W - 24 - 7 * g) // 8
@@ -1098,6 +1192,9 @@ class App2(fs.App):
             self.dirty = True
             return
         if self.mode == "wheel" and self.wheel_touch(pos):
+            return
+        if self.mode == "theme" and self.THEME_AREA.collidepoint(pos):
+            self.tdrag = {"start": pos, "off": getattr(self, "theme_off", 0), "moved": False}
             return
         if self.mode == "edit" and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
