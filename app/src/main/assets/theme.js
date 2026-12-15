@@ -77,6 +77,11 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
 #cw .dim{position:absolute;inset:0;border-radius:50%;background:#000;pointer-events:none}
 #cw .knob{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #000;pointer-events:none}
 #cwbox input[type=range]{width:100%}
+.th.thnew{background:var(--panel);color:var(--ink);border:3px dashed var(--line);align-items:center;justify-content:center;text-align:center}
+.th.thnew b{font-size:30px;line-height:1}
+#tnbox{position:fixed;inset:0;background:#000a;z-index:9;display:none;align-items:center;justify-content:center;padding:16px}
+#tnbox.show{display:flex}#tnbox .card{width:100%;max-width:380px}#tnbox input{width:100%;font-size:20px;text-transform:uppercase;margin:10px 0}
+#custrow{display:none;gap:8px;margin-top:8px}#custrow.show{display:flex}#custrow button{flex:1}
 #cwbox .pv{display:flex;gap:8px;margin:8px 0}#cwbox .pv div{flex:1;height:44px;border-radius:8px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px}`;
   document.head.appendChild(css);
 
@@ -84,6 +89,7 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
   card.className = "block"; card.id = "colcard";
   card.innerHTML = `<h2>Colors</h2><p class="hint" style="margin:0">Tap a color to change it for this theme. Dark and light are saved separately. Synced with the Pi.</p>
     <div class="sw" id="colsw"></div><button id="b-rescol" style="width:100%">Reset colors</button>
+    <div id="custrow"><button id="b-tnren">Rename theme</button><button id="b-tndel">Delete theme</button></div>
     <h2 style="margin-top:16px">Scanlines</h2><div class="scan" id="colscan"></div>`;
   const style = $("#v-style");
   style.insertBefore(card, style.querySelector(".hint:last-of-type") || null);
@@ -97,8 +103,78 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
     <div class="row"><button id="cw-cancel">Cancel</button><button id="cw-auto" style="display:none">Auto</button><button id="cw-save" class="save">Save</button></div></div>`;
   document.body.appendChild(box);
 
+  // ----- your own themes (#31), same as the Pi's NEW THEME: start black and white, named, synced
+  const BW_DARK = [[0,0,0],[22,22,22],[255,255,255],[200,200,200],[90,90,90],[235,235,235],[255,255,255]];
+  const BW_LIGHT = [[255,255,255],[236,236,236],[0,0,0],[60,60,60],[170,170,170],[30,30,30],[0,0,0]];
+  const customList = s => Array.isArray(s.custom_themes) ? s.custom_themes.filter(t => t && typeof t.key === "string") : [];
+  const isCustom = key => customList(state).some(t => t.key === key);
+  const tbox = document.createElement("div");
+  tbox.id = "tnbox";
+  tbox.innerHTML = `<div class="card"><h2 id="tntitle" style="margin:0">New theme</h2>
+    <p class="hint" id="tnhint" style="margin:4px 0 0">Starts black and white. Then tap a color to change it.</p>
+    <input id="tnname" maxlength="16" autocomplete="off" placeholder="Name">
+    <div class="row"><button id="tn-cancel">Cancel</button><button id="tn-save" class="save">Save</button></div></div>`;
+  document.body.appendChild(tbox);
+  let tnKey = null;   // null = new theme, else the theme being renamed
+  function openName(key) {
+    tnKey = key;
+    const t = key && customList(state).find(x => x.key === key);
+    $("#tntitle").textContent = key ? "Rename theme" : "New theme";
+    $("#tnhint").style.display = key ? "none" : "";
+    $("#tnname").value = t ? t.name : "";
+    tbox.classList.add("show");
+    setTimeout(() => $("#tnname").focus(), 50);
+  }
+  const closeName = () => tbox.classList.remove("show");
+  function saveName() {
+    const name = $("#tnname").value.replace(/\s+/g, " ").trim().toUpperCase().slice(0, 16);
+    if (!name) { $("#tnname").focus(); return }
+    let key = tnKey;
+    update(s => {
+      const list = customList(s);
+      if (key) list.forEach(t => { if (t.key === key) t.name = name });
+      else {
+        let n = 1;
+        while (list.some(t => t.key === "my" + n)) n++;
+        key = "my" + n;
+        list.push({key, name, dark: BW_DARK, light: BW_LIGHT});
+      }
+      s.custom_themes = list;
+      s.theme = key;
+    });
+    closeName(); syncCustom();
+    const L = window.getLook(); L.theme = key; window.putLook(L);
+  }
+  $("#tn-cancel").onclick = closeName;
+  $("#tn-save").onclick = saveName;
+  $("#tnname").addEventListener("keydown", e => { if (e.key === "Enter") saveName() });
+  tbox.onclick = e => { if (e.target === tbox) closeName() };
+  let delArmed = 0;
+  function deleteTheme() {
+    const L = window.getLook(), key = L.theme;
+    if (!isCustom(key)) return;
+    if (Date.now() - delArmed > 3000) {   // two taps, like the Pi
+      delArmed = Date.now(); $("#b-tndel").textContent = "Sure? Tap again";
+      setTimeout(() => { if ($("#b-tndel")) $("#b-tndel").textContent = "Delete theme" }, 3000);
+      return;
+    }
+    delArmed = 0;
+    update(s => {
+      s.custom_themes = customList(s).filter(t => t.key !== key);
+      if (s.overrides && typeof s.overrides === "object") { delete s.overrides[key + ":dark"]; delete s.overrides[key + ":light"] }
+      s.theme = "wasteland";
+    });
+    syncCustom();
+    L.theme = "wasteland"; window.putLook(L);
+  }
+
   let pal = [];   // the 7 slot colors applyLook just used (overrides included, outline not)
   function renderStyle(look) {
+    const th = $("#themes");
+    if (th && !$("#b-newtheme")) th.insertAdjacentHTML("afterbegin",
+      `<button class="th thnew" id="b-newtheme"><b>+</b><span>New theme</span></button>`);
+    $("#custrow").classList.toggle("show", isCustom(look.theme));
+    $("#b-tndel").textContent = "Delete theme";
     const ov = FSTheme.overrides(look);
     $("#colsw").innerHTML = `<button data-slot="outline" class="${look.outline ? "mod" : ""}"><i style="background:${look.outline || pal[4]}"></i>OUTLINE${look.outline ? "" : " (auto)"}</button>` +
       SLOTS.map((n, i) => `<button data-slot="${i}" class="${ov[i] ? "mod" : ""}"><i style="background:${pal[i]}"></i>${n}</button>`).join("");
@@ -171,6 +247,8 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
     if (sw) { openWheel(sw.dataset.slot === "outline" ? "outline" : +sw.dataset.slot); return }
     const sc = e.target.closest("[data-scan]");
     if (sc) { update(s => { s.scan = sc.dataset.scan }); window.putLook(window.getLook()); return }
+    if (e.target.id === "b-tnren") { openName(window.getLook().theme); return }
+    if (e.target.id === "b-tndel") { deleteTheme(); return }
     if (e.target.id === "b-rescol") {
       // Same as the Pi's RESET COLORS: this theme+mode's colors and the outline go back to the theme's own
       const L = window.getLook();
@@ -178,6 +256,8 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
       L.outline = null; window.putLook(L);
     }
   });
+
+  document.addEventListener("click", e => { if (e.target.closest("#b-newtheme")) openName(null) });
 
   // ----- sync: read the Pi file now, when the app comes back, and every 15 s while open
   // Themes made on the Pi with NEW THEME ("custom_themes" in .state.json) join the theme list here.
@@ -190,7 +270,7 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
       if (!t || typeof t.key !== "string" || !Array.isArray(t.dark) || !Array.isArray(t.light)) continue;
       if (t.dark.length < 7 || t.light.length < 7 || ![...t.dark, ...t.light].slice(0, 14).every(isRgb)) continue;
       if (THEMES.some(x => x[0] === t.key)) continue;
-      THEMES.push([t.key, String(t.name || "My theme").slice(0, 16), "Made on the Pi",
+      THEMES.push([t.key, String(t.name || "My theme").slice(0, 16), "Your theme",
         t.dark.slice(0, 7).map(c => c.slice(0, 3)), t.light.slice(0, 7).map(c => c.slice(0, 3)),
         0, "'IBM Plex Mono',monospace", 0, "custom"]);
     }
