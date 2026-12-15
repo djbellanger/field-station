@@ -22,7 +22,7 @@ See the [changelog](CHANGELOG.md) for what's new in both apps.
 - **Voice typing** and **photos** (camera or gallery), saved to `FieldNotes/photos`
 - **Notes** list with search and filters (open problems, fixed, quick, with photos), and "Mark fixed"
 - **Insights**: open vs fixed, notes per week, where problems show up, who they hit, top tags, oldest open problems
-- **10 themes** (Wasteland, Cyberpsychosis, Medic, Amber Terminal, Bunker, Arctic, Tactical, Blueprint, Hazard, Night Shift), dark mode and outline colour
+- **11 themes** (Wasteland, Cyberpsychosis, Medic, Amber Terminal, Bunker, Arctic, Tactical, Blueprint, Hazard, Night Shift, JASPER; JASPER is phone only for now), dark mode and outline colour
 - **Two home screen widgets**: one-tap new note, and an open problems counter
 
 ## Install

@@ -33,6 +33,8 @@ final class WidgetStyle {
         T.put("hazard_l", new int[]{0xFFF5F3EE, 0xFFE8E4DC, 0xFF1E1E1E, 0xFFDC6E00, 0xFFBEB9AF, 0xFFBE7800, 0xFFC82814});
         T.put("night_d", new int[]{0xFF0A0000, 0xFF1A0404, 0xFFFF3C32, 0xFFB42823, 0xFF5A1412, 0xFFFF783C, 0xFFFFA078});
         T.put("night_l", new int[]{0xFFFAE8E6, 0xFFF0D7D4, 0xFF780A0A, 0xFFAA2823, 0xFFD7AAA5, 0xFFAA4600, 0xFFC81E14});
+        T.put("jasper_d", new int[]{0xFF0B1220, 0xFF121C2E, 0xFF4FD1FF, 0xFF8FB3D9, 0xFF2A3B55, 0xFFFFC857, 0xFFFF6B6B});
+        T.put("jasper_l", new int[]{0xFFF3F7FC, 0xFFE2EBF6, 0xFF00648C, 0xFF3C5A7D, 0xFFAFC3DC, 0xFFAA6E00, 0xFFBE2832});
     }
 
     final int bg, panel, ink, mid, line, warn;

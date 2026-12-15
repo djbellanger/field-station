@@ -9,6 +9,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Reminders: ON / QUIET switch on the schedule list (phone only) (#34)
 - Reminders keep working with the app closed, after a restart and after an app update. Blocks changed on the Pi are picked up within 30 minutes, or right away when you open the app (#34)
 - JASPER is its own app now (github.com/djbellanger/JASPER). Field Station has no JASPER tab or tile: you reach JASPER by voice (long-press power once JASPER is your phone's assistant), and notes JASPER makes show up here through FieldNotes (#18)
+- New **JASPER** theme on the Style tab: JASPER's dark navy, cyan and gold, in dark and light, and on the widgets too. Phone only for now; the Pi shows Wasteland if JASPER is picked (#32)
 
 ## Android v1.1.0 (2026-12-13)
 

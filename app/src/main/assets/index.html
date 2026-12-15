@@ -10,7 +10,7 @@
 /* VOICE: field gear, terse and calm, built for a thumb in a parking lot
    IDEA: the Pi's Pip-Boy screen, carried in your pocket
    PICTURE: the capture card itself, a glowing terminal panel
-   COLOUR and TYPE: ten selectable themes (default Wasteland phosphor green), each with dark and light; VT323 + IBM Plex Mono by default
+   COLOUR and TYPE: eleven selectable themes (default Wasteland phosphor green), each with dark and light; VT323 + IBM Plex Mono by default
    LAYOUT: one column, tab bar at the bottom like a handheld, big targets */
 :root{color-scheme:dark;--bg:#050b06;--panel:#0b1a0e;--line:#1d4a2a;--ink:#7dffaa;--dim:#3d9a60;--amber:#ffc24a;--red:#ff6a55;--glow:0 0 12px #50ff8c33;--head:VT323,monospace;--body:"IBM Plex Mono",ui-monospace,monospace;--on:#000}
 *{box-sizing:border-box;min-width:0}
@@ -149,7 +149,7 @@ pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padd
   <div class="block" style="margin-top:0"><h2>Theme</h2><div class="themes" id="themes"></div></div>
   <div class="toggle"><button id="b-dark" style="flex:1"></button><button id="b-reset" style="flex:1">Reset to Wasteland</button></div>
   <div class="block"><h2>Outline colour</h2><div class="outl" id="outl"></div></div>
-  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same ten themes under THEME.</p>
+  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same themes under THEME, except JASPER for now: if you pick JASPER, the Pi shows Wasteland until it gets the theme too.</p>
 </section>
 
 <style>
@@ -380,7 +380,8 @@ const THEMES=[
  ["tactical","Tactical","Olive drab manual",[[20,22,14],[34,38,24],[210,200,150],[140,150,90],[70,76,46],[230,170,60],[220,90,60]],[[232,226,200],[220,212,180],[55,60,30],[100,110,55],[180,175,140],[160,100,0],[170,50,30]],0,"'Black Ops One',sans-serif",0],
  ["blueprint","Blueprint","Drafting table",[[10,40,90],[16,52,110],[235,245,255],[150,200,255],[70,110,170],[255,220,120],[255,130,130]],[[236,244,255],[220,234,252],[10,50,120],[40,100,190],[170,195,230],[170,110,0],[190,40,40]],0,"'IBM Plex Mono',monospace",0],
  ["hazard","Hazard","Safety orange",[[16,16,16],[32,30,28],[255,140,0],[230,230,220],[80,76,70],[255,215,0],[255,70,50]],[[245,243,238],[232,228,220],[30,30,30],[220,110,0],[190,185,175],[190,120,0],[200,40,20]],0,"Oswald,sans-serif",0],
- ["night","Night Shift","Red low-light",[[10,0,0],[26,4,4],[255,60,50],[180,40,35],[90,20,18],[255,120,60],[255,160,120]],[[250,232,230],[240,215,212],[120,10,10],[170,40,35],[215,170,165],[170,70,0],[200,30,20]],1,"VT323,monospace",0]];
+ ["night","Night Shift","Red low-light",[[10,0,0],[26,4,4],[255,60,50],[180,40,35],[90,20,18],[255,120,60],[255,160,120]],[[250,232,230],[240,215,212],[120,10,10],[170,40,35],[215,170,165],[170,70,0],[200,30,20]],1,"VT323,monospace",0],
+ ["jasper","JASPER","Navy and cyan",[[11,18,32],[18,28,46],[79,209,255],[143,179,217],[42,59,85],[255,200,87],[255,107,107]],[[243,247,252],[226,235,246],[0,100,140],[60,90,125],[175,195,220],[170,110,0],[190,40,50]],0,"'IBM Plex Mono',monospace",1]];
 const OUTL=[["Auto",null],["Green","#50ff8c"],["Cyan","#00dcff"],["Pink","#ff46c8"],["Amber","#ffb000"],["White","#ebebeb"],["Red","#ff463c"],["Blue","#3c78ff"]];
 let look=ls.get("fs_look",{theme:"wasteland",dark:true,outline:null});
 function applyLook(){
