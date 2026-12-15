@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js','calendar.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -117,7 +117,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
-        if (code == 9) CalendarWidget.refresh(this);
+        if (code == 9) {
+            CalendarWidget.refresh(this);
+            js("window.onCalendarAllowed && onCalendarAllowed()");
+        }
     }
 
     /** Re-reads today.md and sets the next reminder alarm, off the UI thread (the file can be slow to read). */
@@ -295,6 +298,20 @@ public class MainActivity extends Activity {
             DuoWidget.refresh(app);
             QuickNoteWidget.refresh(app);
             CalendarWidget.refresh(app);
+        }
+
+        /** Calendar widget: the phone's calendars and which ones show (Setup tab card). */
+        @JavascriptInterface public boolean calendarAllowed() { return CalendarWidget.allowed(MainActivity.this); }
+
+        @JavascriptInterface public String calendars() { return CalendarWidget.calendars(MainActivity.this); }
+
+        @JavascriptInterface public void setCalendarShown(String id, boolean on) {
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> CalendarWidget.setShown(app, Long.parseLong(id), on)).start();
+        }
+
+        @JavascriptInterface public void askCalendar() {
+            runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR}, 9));
         }
 
         @JavascriptInterface public String list() { return Notes.list(MainActivity.this).toString(); }

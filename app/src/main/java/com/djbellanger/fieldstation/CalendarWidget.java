@@ -135,7 +135,7 @@ public class CalendarWidget extends AppWidgetProvider {
             // How many event rows fit in a day, from the widget's height on screen
             Bundle o = m.getAppWidgetOptions(id);
             int h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300);
-            int per = Math.max(1, Math.min(5, ((h - 64) / weeks - 18) / 15));
+            int per = Math.max(1, Math.min(5, ((h - 100) / weeks - 20) / 15));   // launchers report a bit more height than they give
 
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_cal);
             WidgetStyle.tint(v, R.id.cal_root, st.bg);
@@ -150,6 +150,8 @@ public class CalendarWidget extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.cal_prev, nav(c, PREV, id, 1));
             v.setOnClickPendingIntent(R.id.cal_next, nav(c, NEXT, id, 2));
             v.setOnClickPendingIntent(R.id.cal_month, nav(c, HOME, id, 3));
+            v.setTextColor(R.id.cal_set, st.mid);
+            v.setOnClickPendingIntent(R.id.cal_set, QuickNoteWidget.open(c, "calendars", 52));
             Intent add = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             v.setOnClickPendingIntent(R.id.cal_add, PendingIntent.getActivity(c, code(id, 0), add,
@@ -240,13 +242,14 @@ public class CalendarWidget extends AppWidgetProvider {
         ContentUris.appendId(b, to + 86400000L);
         String[] cols = {CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
                 CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY,
-                CalendarContract.Instances.DISPLAY_COLOR};
-        String where = CalendarContract.Instances.VISIBLE + "=1 AND "
-                + CalendarContract.Instances.SELF_ATTENDEE_STATUS + "!=" + CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED;
+                CalendarContract.Instances.DISPLAY_COLOR, CalendarContract.Instances.CALENDAR_ID};
+        java.util.Set<Long> hidden = hidden(c);
+        String where = CalendarContract.Instances.SELF_ATTENDEE_STATUS + "!=" + CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED;
         try (Cursor q = c.getContentResolver().query(b.build(), cols, where, null,
                 CalendarContract.Instances.ALL_DAY + " DESC, " + CalendarContract.Instances.BEGIN + " ASC")) {
             if (q == null) return out;
             while (q.moveToNext()) {
+                if (hidden.contains(q.getLong(5))) continue;
                 String title = q.getString(0);
                 if (title == null || title.trim().isEmpty()) title = "(No title)";
                 long begin = q.getLong(1);
@@ -267,6 +270,67 @@ public class CalendarWidget extends AppWidgetProvider {
             // a calendar provider hiccup shouldn't break the widget
         }
         return out;
+    }
+
+    // ----- which calendars show (Setup tab > Calendar widget). Saved as the ids that are turned off.
+    static final String HIDDEN = "cal_hidden";
+
+    /** Calendars turned off. The first time, that's the ones hidden in the phone's calendar app. */
+    static java.util.Set<Long> hidden(Context c) {
+        android.content.SharedPreferences p = Notes.prefs(c);
+        if (!p.contains(HIDDEN)) {
+            java.util.Set<Long> off = new java.util.HashSet<>();
+            try (Cursor q = c.getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
+                    new String[]{CalendarContract.Calendars._ID}, CalendarContract.Calendars.VISIBLE + "=0", null, null)) {
+                while (q != null && q.moveToNext()) off.add(q.getLong(0));
+            } catch (Exception e) {
+                return off;   // no permission yet: decide later
+            }
+            saveHidden(c, off);
+            return off;
+        }
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        for (String id : p.getString(HIDDEN, "").split(",")) {
+            try { if (!id.isEmpty()) out.add(Long.parseLong(id)); } catch (NumberFormatException ignored) { }
+        }
+        return out;
+    }
+
+    static void saveHidden(Context c, java.util.Set<Long> off) {
+        StringBuilder b = new StringBuilder();
+        for (Long id : off) b.append(b.length() > 0 ? "," : "").append(id);
+        Notes.prefs(c).edit().putString(HIDDEN, b.toString()).apply();
+    }
+
+    static void setShown(Context c, long id, boolean on) {
+        java.util.Set<Long> off = hidden(c);
+        if (on) off.remove(id); else off.add(id);
+        saveHidden(c, off);
+        refresh(c);
+    }
+
+    /** Every calendar on the phone, for the Setup tab: [{id, name, account, color, on}], sorted by account. */
+    static String calendars(Context c) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        if (!allowed(c)) return out.toString();
+        java.util.Set<Long> off = hidden(c);
+        String[] cols = {CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.CALENDAR_COLOR};
+        try (Cursor q = c.getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, cols, null, null,
+                CalendarContract.Calendars.ACCOUNT_NAME + " ASC, " + CalendarContract.Calendars.CALENDAR_DISPLAY_NAME + " ASC")) {
+            while (q != null && q.moveToNext()) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("id", q.getLong(0));
+                o.put("name", q.getString(1) == null ? "Calendar" : q.getString(1));
+                o.put("account", q.getString(2) == null ? "" : q.getString(2));
+                o.put("color", String.format(Locale.ROOT, "#%06x", q.getInt(3) & 0xFFFFFF));
+                o.put("on", !off.contains(q.getLong(0)));
+                out.put(o);
+            }
+        } catch (Exception e) {
+            // empty list: the card says no calendars found
+        }
+        return out.toString();
     }
 
     /** Opens the phone's calendar app on that day. */
