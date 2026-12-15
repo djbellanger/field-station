@@ -180,8 +180,23 @@ background:radial-gradient(circle,#fff 0,#fff0 70%),conic-gradient(from 90deg,re
   });
 
   // ----- sync: read the Pi file now, when the app comes back, and every 15 s while open
+  // Themes made on the Pi with NEW THEME ("custom_themes" in .state.json) join the theme list here.
+  function syncCustom() {
+    if (!window.getThemes) return;
+    const THEMES = window.getThemes();
+    for (let i = THEMES.length - 1; i >= 0; i--) if (THEMES[i][8] === "custom") THEMES.splice(i, 1);
+    const list = Array.isArray(state.custom_themes) ? state.custom_themes : [];
+    for (const t of list) {
+      if (!t || typeof t.key !== "string" || !Array.isArray(t.dark) || !Array.isArray(t.light)) continue;
+      if (t.dark.length < 7 || t.light.length < 7 || ![...t.dark, ...t.light].slice(0, 14).every(isRgb)) continue;
+      if (THEMES.some(x => x[0] === t.key)) continue;
+      THEMES.push([t.key, String(t.name || "My theme").slice(0, 16), "Made on the Pi",
+        t.dark.slice(0, 7).map(c => c.slice(0, 3)), t.light.slice(0, 7).map(c => c.slice(0, 3)),
+        0, "'IBM Plex Mono',monospace", 0, "custom"]);
+    }
+  }
   function sync() {
-    if (read()) window.putLook(lookFromState());
+    if (read()) { syncCustom(); window.putLook(lookFromState()); }
   }
   sync();
   if (lastText === "") window.putLook(window.getLook());   // no file yet: still apply scan defaults
