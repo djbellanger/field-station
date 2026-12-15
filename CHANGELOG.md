@@ -11,6 +11,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - JASPER is its own app now (github.com/djbellanger/JASPER). Field Station has no JASPER tab or tile: you reach JASPER by voice (long-press power once JASPER is your phone's assistant), and notes JASPER makes show up here through FieldNotes (#18)
 - New **JASPER** theme on the Style tab: JASPER's dark navy, cyan and gold, in dark and light, and on the widgets too. The Pi has it too (Pi v2.2) (#32)
 - **Calendar** widget: your month from the phone's calendars, so Google Calendar events show up, in your Field Station theme and colors. Each event keeps its calendar color as a small bar. Today is circled. < and > change month, tap the month name to come back to this month. Tap a day to open it in your calendar app, + to add an event there. Fits more events per day when you make it taller. Asks once for calendar permission (tap "Tap here to show your events"). Updates within seconds when a calendar changes and at midnight (#38)
+- Themes you make on the Pi with NEW THEME show up on the Style tab, with your colors, and on the widgets (#31)
 
 ## Android v1.1.0 (2026-12-13)
 
@@ -52,6 +53,8 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - The first start after updating installs JASPER's wake word spotter in the background (about 30 MB, needs internet). Until the next restart, Hey Jasper uses the voice note model, which is a bit looser (#37)
 - THEME: the theme cards scroll sideways. Swipe the cards, or tap the big < and > buttons on each side; the bar under the cards shows where you are. THEME opens with the theme you're using in view. Tapping a card still picks it; a swipe doesn't (#32)
 - New **JASPER** theme on the Pi, same colors as on the phone, so picking JASPER on either device shows it on both (#32)
+- **NEW THEME**: the first card on THEME makes your own theme. Type a name and tap SAVE; it starts black and white and shows up in the list. Tap any color to change it, in dark and light mode; changes save on their own. Your themes get RENAME and DELETE buttons (DELETE asks twice). Saved in `.state.json` as `custom_themes`, so they sync to the phone (#31)
+- Theme cards show the colors you changed, not just the theme's starting colors (#31)
 
 ### Changed
 - SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)

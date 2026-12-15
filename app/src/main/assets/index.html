@@ -149,7 +149,7 @@ pre.md{background:var(--bg);border:2px solid var(--line);border-radius:10px;padd
   <div class="block" style="margin-top:0"><h2>Theme</h2><div class="themes" id="themes"></div></div>
   <div class="toggle"><button id="b-dark" style="flex:1"></button><button id="b-reset" style="flex:1">Reset to Wasteland</button></div>
   <div class="block"><h2>Outline colour</h2><div class="outl" id="outl"></div></div>
-  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same themes under THEME, except JASPER for now: if you pick JASPER, the Pi shows Wasteland until it gets the theme too.</p>
+  <p class="hint">In the app, theme and colors sync with the Pi through Syncthing (FieldNotes/.state.json). The Pi has the same themes under THEME. Themes you make on the Pi with NEW THEME show up here too.</p>
 </section>
 
 <style>
@@ -399,6 +399,7 @@ function applyLook(){
 }
 // Hooks for theme.js (Android): read and replace the look, e.g. from the Pi's .state.json
 window.getLook=()=>JSON.parse(JSON.stringify(look));
+window.getThemes=()=>THEMES;   // the live list, so theme.js can add themes made on the Pi
 window.putLook=o=>{look=Object.assign({theme:"wasteland",dark:true,outline:null},o);applyLook();if(view==="style")renderStyle()};
 function renderStyle(){
   $("#themes").innerHTML=THEMES.map(t=>{const p=(look.dark?t[3]:t[4]).map(H);

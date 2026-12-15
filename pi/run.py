@@ -141,10 +141,37 @@ def theme_id(key, dark):
     return f"{key}:{'dark' if dark else 'light'}"
 
 
+# Themes the user makes on THEME (#31). Saved in .state.json as "custom_themes":
+# [{"key": "my1", "name": "SUNSET", "dark": [[r,g,b] x 7], "light": [[r,g,b] x 7]}].
+# They start black and white; the colors you change are saved as overrides, like any theme.
+BUILT_IN = len(fs.THEMES)
+BW_DARK = [(0, 0, 0), (22, 22, 22), (255, 255, 255), (200, 200, 200), (90, 90, 90), (235, 235, 235), (255, 255, 255)]
+BW_LIGHT = [(255, 255, 255), (236, 236, 236), (0, 0, 0), (60, 60, 60), (170, 170, 170), (30, 30, 30), (0, 0, 0)]
+
+
+def custom_themes(state):
+    out = []
+    for t in state.get("custom_themes", []) if isinstance(state.get("custom_themes"), list) else []:
+        try:
+            out.append((str(t["key"]), str(t.get("name") or "MY THEME")[:16],
+                        [tuple(int(v) for v in c[:3]) for c in t.get("dark", BW_DARK)][:7],
+                        [tuple(int(v) for v in c[:3]) for c in t.get("light", BW_LIGHT)][:7], False))
+        except (KeyError, TypeError, ValueError):
+            continue   # a broken entry is skipped, never a crash
+    return [t for t in out if len(t[2]) == 7 and len(t[3]) == 7]
+
+
+def load_custom(state):
+    del fs.THEMES[BUILT_IN:]
+    fs.THEMES.extend(custom_themes(state))
+
+
 def apply_theme(key="wasteland", dark=True, outline=None):
     """v1 theme, then any colors the user changed for this theme (and mode) on top."""
+    st = fs.load_state()
+    load_custom(st)
     _orig_apply(key, dark, outline)
-    ov = fs.load_state().get("overrides", {}).get(theme_id(key, dark), {})
+    ov = st.get("overrides", {}).get(theme_id(key, dark), {})
     for i, var in enumerate(SLOT_VARS):
         if str(i) in ov:
             setattr(fs, var, tuple(ov[str(i)]))
@@ -853,14 +880,14 @@ class App2(fs.App):
     THEME_TW, THEME_TH, THEME_GAP = 150, 92, 8
 
     def theme_max(self):
-        cols = (len(fs.THEMES) + 1) // 2
+        cols = (len(fs.THEMES) + 2) // 2   # +1 for the NEW THEME card
         return max(0, cols * (self.THEME_TW + self.THEME_GAP) - self.THEME_GAP - self.THEME_AREA.w)
 
     def theme_scroll_to_current(self):
         """Open THEME with the theme in use on screen."""
         keys = [t[0] for t in fs.THEMES]
         cur = self.state.get("theme", "wasteland")
-        col = keys.index(cur) // 2 if cur in keys else 0
+        col = (keys.index(cur) + 1) // 2 if cur in keys else 0
         step = self.THEME_TW + self.THEME_GAP
         off = getattr(self, "theme_off", 0)
         if col * step < off or col * step + self.THEME_TW > off + self.THEME_AREA.w:
@@ -887,7 +914,9 @@ class App2(fs.App):
         col, row = x // step, y // (self.THEME_TH + self.THEME_GAP)
         if x % step >= self.THEME_TW or row > 1 or y % (self.THEME_TH + self.THEME_GAP) >= self.THEME_TH:
             return None
-        i = col * 2 + row
+        i = col * 2 + row - 1
+        if i == -1:
+            return "+new"
         return fs.THEMES[i][0] if 0 <= i < len(fs.THEMES) else None
 
     def theme_drag(self, e):
@@ -901,7 +930,9 @@ class App2(fs.App):
             self.tdrag = None
             if not d["moved"]:
                 key = self.theme_at(d["start"])
-                if key:
+                if key == "+new":
+                    self.open_tname()
+                elif key:
                     self.set_theme(key=key)
             self.dirty = True
             return
@@ -922,18 +953,31 @@ class App2(fs.App):
         area, tw, th, gap = self.THEME_AREA, self.THEME_TW, self.THEME_TH, self.THEME_GAP
         off = getattr(self, "theme_off", 0)
         self.s.set_clip(area)
+        r = pygame.Rect(area.x - off, area.y, tw, th)
+        if r.right >= area.x:
+            pygame.draw.rect(self.s, fs.PANEL, r, border_radius=10)
+            pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, r, 2, border_radius=10)
+            self.text("+", (r.centerx, r.y + 4), 40, fs.FG, center=True)
+            self.text("NEW THEME", (r.centerx, r.y + 56), 16, fs.FG, center=True)
         for i, t in enumerate(fs.THEMES):
-            x = area.x + (i // 2) * (tw + gap) - off
-            y = area.y + (i % 2) * (th + gap)
+            x = area.x + ((i + 1) // 2) * (tw + gap) - off
+            y = area.y + ((i + 1) % 2) * (th + gap)
             if x + tw < area.x or x > area.right:
                 continue
-            pal = t[2] if dark else t[3]
+            pal = list(t[2] if dark else t[3])
+            for k, c in st.get("overrides", {}).get(theme_id(t[0], dark), {}).items():   # show your color changes
+                if k.isdigit() and int(k) < 7:
+                    pal[int(k)] = tuple(c[:3])
             r = pygame.Rect(x, y, tw, th)
             pygame.draw.rect(self.s, pal[0], r, border_radius=10)
             pygame.draw.rect(self.s, pal[1], r.inflate(-16, -40).move(0, 10), border_radius=6)
             pygame.draw.rect(self.s, pal[2] if t[0] == cur else pal[4], r, 4 if t[0] == cur else 2, border_radius=10)
             for j, word in enumerate(t[1].split(" ")[:2]):
-                img = fs.fixed_font(15).render(word, True, pal[2])
+                size = 15
+                img = fs.fixed_font(size).render(word, True, pal[2])
+                while img.get_width() > tw - 10 and size > 9:   # long custom names shrink to fit
+                    size -= 1
+                    img = fs.fixed_font(size).render(word, True, pal[2])
                 self.s.blit(img, (r.centerx - img.get_width() // 2, y + 8 + j * 18))
             for k, c in enumerate(pal[2:7]):
                 pygame.draw.circle(self.s, c, (x + 30 + k * 22, y + th - 18), 6)
@@ -967,15 +1011,127 @@ class App2(fs.App):
             self.s.blit(img, img.get_rect(center=r.center))
             self.buttons.append((r, lambda sl=slot, c=col: self.open_wheel(sl, c, "theme")))
         y = 318
-        self.button((12, y, 250, 62), "DARK MODE: " + ("ON" if dark else "OFF"), lambda: self.set_theme(dark=not dark),
-                    active=dark, size=20)
-        self.button((274, y, 250, 62), "RESET COLORS", self.reset_colors, size=20)
-        self.button((536, y, 252, 62), "LINES: " + st.get("scan", "AUTO"), self.cycle_scan, size=20)
-        self.text("Tap a color to change it.", (fs.W // 2, 384), 15, fs.DIM, center=True)
+        if self.is_custom(cur):
+            w5 = (fs.W - 24 - 4 * 8) // 5
+            x5 = [12 + k * (w5 + 8) for k in range(5)]
+            self.button((x5[0], y, w5, 62), "DARK: " + ("ON" if dark else "OFF"), lambda: self.set_theme(dark=not dark),
+                        active=dark, size=18)
+            self.button((x5[1], y, w5, 62), "RESET", self.reset_colors, size=18)
+            self.button((x5[2], y, w5, 62), "LINES:\n" + st.get("scan", "AUTO"), self.cycle_scan, size=16)
+            self.button((x5[3], y, w5, 62), "RENAME", lambda: self.open_tname(cur), size=18)
+            armed = self.confirm and self.confirm[0] == "deltheme" and time.time() < self.confirm[1]
+            self.button((x5[4], y, w5, 62), "SURE?" if armed else "DELETE", self.delete_theme, fs.RED,
+                        active=armed, size=18)
+            self.text("Your theme. Tap a color to change it; it saves on its own.", (fs.W // 2, 384), 15, fs.DIM,
+                      center=True)
+        else:
+            self.button((12, y, 250, 62), "DARK MODE: " + ("ON" if dark else "OFF"),
+                        lambda: self.set_theme(dark=not dark), active=dark, size=20)
+            self.button((274, y, 250, 62), "RESET COLORS", self.reset_colors, size=20)
+            self.button((536, y, 252, 62), "LINES: " + st.get("scan", "AUTO"), self.cycle_scan, size=20)
+            self.text("Tap a color to change it.", (fs.W // 2, 384), 15, fs.DIM, center=True)
         self.button((12, fs.H - 74, 200, 62), "< HOME", self.go_home)
         self.button((224, fs.H - 74, 200, 62), "SYSTEM", self.open_system)
         self.button((436, fs.H - 74, 200, 62), "SETTINGS", self.open_settings)
         self.button((648, fs.H - 74, 140, 62), "LAYOUT", self.open_layout)
+
+    def is_custom(self, key):
+        return any(t[0] == key for t in custom_themes(self.state))
+
+    def open_tname(self, key=None):
+        """Name screen for a new theme (key None) or a rename. Uses the on-screen keyboard."""
+        name = next((t[1] for t in fs.THEMES if t[0] == key), "") if key else ""
+        self.tname = {"key": key, "text": name}
+        self.mode = "tname"
+        self.keyboard = True
+        self.sym = False
+        self.caps, self.shift, self.shift_manual = True, True, True
+        self.tdrag = None
+        self.dirty = True
+
+    def tname_cancel(self):
+        self.keyboard = False
+        self.caps = self.shift = False
+        self.mode = "theme"
+        self.dirty = True
+
+    def tname_save(self):
+        name = " ".join(self.tname["text"].split()).upper()[:16]
+        if not name:
+            self.say("Type a name first.", fs.WARN, 2)
+            return
+        st = self.state
+        lst = st.get("custom_themes")
+        lst = [t for t in lst if isinstance(t, dict) and "key" in t] if isinstance(lst, list) else []
+        key = self.tname["key"]
+        if key:
+            for t in lst:
+                if t["key"] == key:
+                    t["name"] = name
+        else:
+            n = 1
+            while any(t["key"] == f"my{n}" for t in lst):
+                n += 1
+            key = f"my{n}"
+            lst.append({"key": key, "name": name, "dark": [list(c) for c in BW_DARK],
+                        "light": [list(c) for c in BW_LIGHT]})
+        st["custom_themes"] = lst
+        fs.save_state(st)   # apply_theme reads the list from disk, so save first
+        self.tname_cancel()
+        self.set_theme(key=key)
+        self.theme_scroll_to_current()
+        self.say("Saved " + name + ". Tap a color to change it.", None, 3)
+
+    def delete_theme(self):
+        st = self.state
+        key = st.get("theme")
+        if not self.is_custom(key) or not self.ask_confirm("deltheme", "Tap again to delete this theme"):
+            return
+        st["custom_themes"] = [t for t in st.get("custom_themes", []) if isinstance(t, dict) and t.get("key") != key]
+        for mode in ("dark", "light"):
+            st.get("overrides", {}).pop(f"{key}:{mode}", None)
+        fs.save_state(st)
+        self.set_theme(key="wasteland")
+        self.theme_scroll_to_current()
+        self.say("Theme deleted.", None, 2)
+
+    def draw_tname(self):
+        t = self.tname
+        self.header("RENAME THEME" if t["key"] else "NEW THEME", "starts black and white" if not t["key"] else "")
+        box = pygame.Rect(12, 60, fs.W - 24, 64)
+        pygame.draw.rect(self.s, fs.PANEL, box, border_radius=10)
+        pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, box, 2, border_radius=10)
+        shown = t["text"].upper() + ("_" if int(time.time() * 2) % 2 else " ")
+        self.text(shown if t["text"] else "_  type a name", (box.x + 16, box.y + 16), 28,
+                  fs.FG if t["text"] else fs.DIM)
+        self.text(f"{len(t['text'])}/16", (box.right - 70, box.y + 22), 16, fs.DIM)
+        y = 140
+        self.button((12, y, 250, 58), "CANCEL", self.tname_cancel, size=20)
+        self.button((fs.W - 262, y, 250, 58), "SAVE", self.tname_save, size=20, active=True)
+        self.draw_keyboard()
+
+    def current_text(self):
+        if self.mode == "tname":
+            return self.tname["text"]
+        return super().current_text()
+
+    def set_text(self, t):
+        if self.mode == "tname":
+            self.tname["text"] = t[:16]
+            self.dirty = True
+            return
+        super().set_text(t)
+
+    def key_press(self, ch):
+        if self.mode == "tname":
+            if ch == "ENTER":
+                self.tname_save()
+            elif ch == "BACK":
+                self.set_text(self.tname["text"][:-1])
+            elif ch != "\n":
+                self.set_text(self.tname["text"] + ch.upper())
+            return
+        super().key_press(ch)
 
     def reset_colors(self):
         st = self.state
@@ -1178,7 +1334,7 @@ class App2(fs.App):
                 dx = x + len(chars) * unit
                 key(dx, y, fs.W - 4 - dx, "del", None, "DEL <")
         y = y0 + 4 + 3 * (kh + gap)
-        enter = "ENTER" if self.kind == "quick" else "NEXT"
+        enter = "SAVE" if self.mode == "tname" else "ENTER" if self.kind == "quick" else "NEXT"
         row = [(int(unit * 1.5), "sym", None, "ABC" if self.sym else "123"), (unit, "char", ",", ","),
                (unit * 5, "char", " ", "SPACE"), (unit, "char", ".", "."), (0, "enter", None, enter)]
         x = 4
@@ -1196,7 +1352,7 @@ class App2(fs.App):
         if self.mode == "theme" and self.THEME_AREA.collidepoint(pos):
             self.tdrag = {"start": pos, "off": getattr(self, "theme_off", 0), "moved": False}
             return
-        if self.mode == "edit" and self.keyboard:
+        if self.mode in ("edit", "tname") and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
                     self.held = ((time.time(), kind, val), alt, time.time())
@@ -1236,7 +1392,7 @@ class App2(fs.App):
 
     def kb_repeat(self):
         """Holding DEL repeats: letters first, then whole words after 1.5 s."""
-        if not self.held or self.held[0][1] != "del" or self.mode != "edit":
+        if not self.held or self.held[0][1] != "del" or self.mode not in ("edit", "tname"):
             return
         (t0, _, _), alt, last = self.held
         now = time.time()
