@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the watch publish step compares wear/ with the last watch release's tag
 
       - uses: actions/setup-java@v4
         with:
@@ -97,4 +99,27 @@ jobs:
             gh release create "android-v$VER-dev.${{ github.run_number }}" FieldStation.apk --prerelease \
               --title "Android $VER test build ${{ github.run_number }}" \
               --notes "Test build for $VER. Not a final release. Tap FieldStation.apk to install over your current app."
+          fi
+
+      # Watch builds are their own releases (#38): watch-v*, never attached to android-v*. The phone app finds them
+      # and sends them to the watch. Only when wear/ changed since the last watch release, so a phone-only change
+      # doesn't offer the watch a "new" build that is the same app.
+      - name: Publish the watch app (full release when the changelog has this version, otherwise a test pre-release)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep -oP 'versionName = "\K[^"]+' wear/build.gradle.kts)
+          LAST=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("watch-v"))][0] // ""')
+          if [ -n "$LAST" ] && git diff --quiet "$LAST" HEAD -- wear/ 2>/dev/null; then
+            echo "wear/ unchanged since $LAST: no watch release"; exit 0
+          fi
+          NOTES=$(awk -v h="## Watch v$VER " 'index($0,h)==1{f=1;next} /^## /{f=0} f' CHANGELOG.md)
+          if [ -n "$NOTES" ] && ! gh release view "watch-v$VER" >/dev/null 2>&1; then
+            gh release create "watch-v$VER" FieldStation-watch.apk --latest=false \
+              --title "Field Station watch v$VER" --notes "$NOTES"
+          else
+            gh release create "watch-v$VER-dev.${{ github.run_number }}" FieldStation-watch.apk --prerelease --latest=false \
+              --title "Watch $VER test build ${{ github.run_number }}" \
+              --notes "Test build of the watch app. Send it to the watch from the phone app: Setup, Watch."
           fi

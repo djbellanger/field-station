@@ -13,7 +13,7 @@ android {
         minSdk = 30
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.0"
+        versionName = "0.2.0"   // a watch-v* release per main build that changes wear/ (see build.yml)
     }
 
     val ks = rootProject.file("signing/fieldstation.jks")
