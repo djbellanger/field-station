@@ -58,6 +58,19 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk FieldStation.apk
           cp wear/build/outputs/apk/debug/wear-debug.apk FieldStation-watch.apk
 
+      # Trap 1 (#38): the Data Layer silently delivers nothing unless both apps share the app id and signing key
+      - name: Check the phone and watch apps match
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in FieldStation.apk FieldStation-watch.apk; do
+            "$BT/aapt2" dump badging "$f" | grep -oP "^package: name='\K[^']+" > "$f.pkg"
+            "$BT/apksigner" verify --print-certs "$f" | grep -m1 'SHA-256 digest' > "$f.cert"
+            echo "$f: $(cat "$f.pkg") / $(cat "$f.cert")"
+          done
+          cmp FieldStation.apk.pkg FieldStation-watch.apk.pkg
+          cmp FieldStation.apk.cert FieldStation-watch.apk.cert
+          grep -qx com.djbellanger.fieldstation FieldStation.apk.pkg
+
       - uses: actions/upload-artifact@v4
         with:
           name: FieldStation-apk
