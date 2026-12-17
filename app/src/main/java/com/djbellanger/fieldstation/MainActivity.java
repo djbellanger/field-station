@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
                 // A widget link (pendingOpen) runs after the last file loads, so app-only screens like Today can take it.
                 String open = pendingOpen == null ? "null" : JSONObject.quote(pendingOpen);
                 pendingOpen = null;
-                view.evaluateJavascript("(function(o){var f=['update.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js','calendar.js'];"
+                view.evaluateJavascript("(function(o){var f=['update.js','watch.js','settings.js','today.js','schedule.js','spin.js','status.js','pad.js','theme.js','calendar.js'];"
                         + "f.forEach(function(n,i){var s=document.createElement('script');s.src=n;s.async=false;"
                         + "if(i==f.length-1)s.onload=s.onerror=function(){if(o&&window.nativeOpen)nativeOpen(o)};"
                         + "document.body.appendChild(s)})})(" + open + ")", null);
@@ -132,6 +132,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         rescheduleReminders();
+        new Thread(() -> WatchListener.catchUp(getApplicationContext())).start();   // watch notes the listener missed (#38)
         if (pageReady) js("window.nativeResume && nativeResume()");
         if (pendingInstall) {
             if (getPackageManager().canRequestPackageInstalls()) installUpdate();
@@ -452,6 +453,29 @@ public class MainActivity extends Activity {
                     runOnUiThread(MainActivity.this::installUpdate);
                 } catch (Exception e) {
                     js("window.onUpdateError && onUpdateError(" + JSONObject.quote(Updater.friendly(e)) + ")");
+                }
+            }).start();
+        }
+
+        // ----- the watch app (#38): answers come back through window.onWatch* because they block
+
+        @JavascriptInterface public void watchState() {
+            new Thread(() -> js("window.onWatchState && onWatchState(" + WatchUpdate.state(MainActivity.this) + ")")).start();
+        }
+
+        @JavascriptInterface public void watchCheck(boolean includeTest) {
+            new Thread(() -> js("window.onWatchInfo && onWatchInfo(" + WatchUpdate.check(MainActivity.this, includeTest) + ")")).start();
+        }
+
+        /** Downloads the watch APK and streams it to the watch: onWatchProgress(phase, percent), then onWatchSent(). */
+        @JavascriptInterface public void watchSend(String url) {
+            new Thread(() -> {
+                try {
+                    WatchUpdate.send(MainActivity.this, url, (phase, p) ->
+                            js("window.onWatchProgress && onWatchProgress(" + JSONObject.quote(phase) + "," + p + ")"));
+                    js("window.onWatchSent && onWatchSent()");
+                } catch (Exception e) {
+                    js("window.onWatchError && onWatchError(" + JSONObject.quote(Updater.friendly(e)) + ")");
                 }
             }).start();
         }

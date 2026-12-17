@@ -40,6 +40,15 @@ public class Reminders extends BroadcastReceiver {
             schedule(c, at);
         } else {
             schedule(c, System.currentTimeMillis());   // a check, a restart, an app update or a clock change
+            String a = i.getAction();
+            if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) || Intent.ACTION_BOOT_COMPLETED.equals(a)) {
+                // watch notes that came in while the listener was quiet (#38, Stage 0 finding 1)
+                PendingResult done = goAsync();
+                Context app = c.getApplicationContext();
+                new Thread(() -> {
+                    try { WatchListener.catchUp(app); } finally { done.finish(); }
+                }).start();
+            }
         }
     }
 

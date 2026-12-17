@@ -97,44 +97,54 @@ class Updater {
         try {
             PackageInfo me = self(c);
             long myCode = code(me);
-            int[] myVer = semver(me.versionName);
+            out = newest(new JSONArray(get(RELEASES)), TAG, includeTest, myCode, me.versionName, me.lastUpdateTime);
             out.put("current", me.versionName + " (build " + myCode + ")");
-
-            JSONArray rels = new JSONArray(get(RELEASES));
-            JSONObject best = null;
-            long bestTime = 0;
-            for (int i = 0; i < rels.length(); i++) {
-                JSONObject r = rels.getJSONObject(i);
-                if (r.optBoolean("draft")) continue;
-                Matcher m = TAG.matcher(r.optString("tag_name"));
-                if (!m.matches()) continue;
-                boolean test = m.group(4) != null;
-                if (test && !includeTest) continue;
-                if (apkUrl(r) == null) continue;
-                long t = parseTime(r.optString("published_at"));
-                if (best == null || t > bestTime) { best = r; bestTime = t; }
-            }
-            if (best == null) { out.put("available", false); return out.toString(); }
-
-            Matcher m = TAG.matcher(best.getString("tag_name"));
-            m.matches();
-            int[] ver = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
-            boolean test = m.group(4) != null;
-            boolean newer;
-            if (test) newer = Long.parseLong(m.group(4)) > myCode;
-            else newer = compare(ver, myVer) > 0 || (compare(ver, myVer) == 0 && bestTime > me.lastUpdateTime);
-
-            out.put("available", newer);
-            out.put("tag", best.getString("tag_name"));
-            out.put("version", ver[0] + "." + ver[1] + "." + ver[2] + (test ? " test build " + m.group(4) : ""));
-            out.put("test", test);
-            out.put("url", apkUrl(best));
-            String notes = best.optString("body");
-            out.put("notes", notes.length() > 600 ? notes.substring(0, 600) + "..." : notes);
         } catch (Exception e) {
             try { out.put("error", friendly(e)); } catch (Exception ignored) { }
         }
         return out.toString();
+    }
+
+    /**
+     * The newest release whose tag matches (phone: android-v*, watch: watch-v*), compared with what is installed.
+     * Returns {available, tag, version, test, url, notes}, or just {available:false} when there is none.
+     * Same rules for phone and watch: both use the CI run number as their build number.
+     */
+    static JSONObject newest(JSONArray rels, Pattern tag, boolean includeTest, long myCode, String myName,
+                             long installedAt) throws Exception {
+        JSONObject out = new JSONObject();
+        JSONObject best = null;
+        long bestTime = 0;
+        for (int i = 0; i < rels.length(); i++) {
+            JSONObject r = rels.getJSONObject(i);
+            if (r.optBoolean("draft")) continue;
+            Matcher m = tag.matcher(r.optString("tag_name"));
+            if (!m.matches()) continue;
+            boolean test = m.group(4) != null;
+            if (test && !includeTest) continue;
+            if (apkUrl(r) == null) continue;
+            long t = parseTime(r.optString("published_at"));
+            if (best == null || t > bestTime) { best = r; bestTime = t; }
+        }
+        if (best == null) { out.put("available", false); return out; }
+
+        Matcher m = tag.matcher(best.getString("tag_name"));
+        m.matches();
+        int[] ver = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        int[] myVer = semver(myName == null ? "" : myName);
+        boolean test = m.group(4) != null;
+        boolean newer;
+        if (test) newer = Long.parseLong(m.group(4)) > myCode;
+        else newer = compare(ver, myVer) > 0 || (compare(ver, myVer) == 0 && bestTime > installedAt);
+
+        out.put("available", newer);
+        out.put("tag", best.getString("tag_name"));
+        out.put("version", ver[0] + "." + ver[1] + "." + ver[2] + (test ? " test build " + m.group(4) : ""));
+        out.put("test", test);
+        out.put("url", apkUrl(best));
+        String notes = best.optString("body");
+        out.put("notes", notes.length() > 600 ? notes.substring(0, 600) + "..." : notes);
+        return out;
     }
 
     static String apkUrl(JSONObject release) {
@@ -148,16 +158,23 @@ class Updater {
     }
 
     static File apkFile(Context c) {
+        return cacheFile(c, "FieldStation.apk");
+    }
+
+    static File cacheFile(Context c, String name) {
         File dir = new File(c.getCacheDir(), "update");
         dir.mkdirs();
-        return new File(dir, "FieldStation.apk");
+        return new File(dir, name);
     }
 
     /** Downloads the APK into the cache, following GitHub's redirect to its file host. */
     static File download(Context c, String url, Progress progress) throws Exception {
+        return download(url, apkFile(c), progress);
+    }
+
+    static File download(String url, File f, Progress progress) throws Exception {
         if (!url.startsWith("https://github.com/djbellanger/field-station/releases/download/"))
             throw new Exception("Not a Field Station download");
-        File f = apkFile(c);
         File part = new File(f.getPath() + ".part");
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setConnectTimeout(10000);

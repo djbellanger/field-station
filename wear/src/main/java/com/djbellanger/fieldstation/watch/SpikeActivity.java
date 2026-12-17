@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -47,17 +48,21 @@ import java.util.UUID;
  * Stage 0 spike (#38): SEND TEST sends fixed text, TALK sends what you say. The phone writes each one into
  * FieldNotes and answers; the log shows how many seconds that took. Answers three questions:
  * does a note arrive with the phone locked, after Bluetooth comes back, and does speech work offline.
+ * Stage 1 part A adds updates from the phone: an update shows here with INSTALL UPDATE.
  */
 public class SpikeActivity extends Activity implements DataClient.OnDataChangedListener {
     private static final int AMBER = Color.rgb(255, 176, 0);
     private static final int DIM = Color.rgb(150, 110, 30);
     private static final int REQ_SPEECH = 1;
 
-    private TextView phone, log;
+    private TextView phone, log, updateLine;
+    private Button install;
+    private boolean waitingOnSettings;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             checkPhone();
+            showUpdate();
             handler.postDelayed(this, 5000);
         }
     };
@@ -73,12 +78,17 @@ public class SpikeActivity extends Activity implements DataClient.OnDataChangedL
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.setPadding(pad, pad / 2, pad, pad);
 
-        col.addView(text("FIELD STATION  STAGE 0", 12, AMBER, true));
+        col.addView(text("FIELD STATION", 12, AMBER, true));
+        col.addView(text("v" + WatchInfo.version(this), 11, DIM, false));
         phone = text("Looking for the phone...", 12, DIM, false);
         col.addView(phone);
         col.addView(button("SEND TEST", v -> send("Stage 0 test " + clock(), "test")));
         col.addView(button("TALK", v -> talk()));
         col.addView(text(wearVersion(), 11, DIM, false));
+        updateLine = text("", 12, AMBER, false);
+        col.addView(updateLine);
+        install = button("INSTALL UPDATE", v -> waitingOnSettings = Installer.start(this));
+        col.addView(install);
         log = text("", 12, AMBER, false);
         log.setGravity(Gravity.START);
         col.addView(log);
@@ -88,6 +98,29 @@ public class SpikeActivity extends Activity implements DataClient.OnDataChangedL
         sv.addView(col);
         setContentView(sv);
         showLog();
+
+        WatchInfo.publish(this);   // the phone offers updates by comparing this with GitHub
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);
+        if (getIntent().getBooleanExtra("install", false)) waitingOnSettings = Installer.start(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getBooleanExtra("install", false)) waitingOnSettings = Installer.start(this);
+    }
+
+    /** INSTALL UPDATE shows only while an update is waiting on the watch. */
+    private void showUpdate() {
+        boolean ready = UpdateService.ready(this).exists();
+        install.setVisibility(ready ? View.VISIBLE : View.GONE);
+        SharedPreferences p = getSharedPreferences("update", MODE_PRIVATE);
+        String state = p.getString("state", "");
+        updateLine.setText(ready ? "Update ready: " + p.getString("ready", "")
+                : "error".equals(state) ? p.getString("msg", "") : "");
+        updateLine.setVisibility(updateLine.getText().length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -96,6 +129,11 @@ public class SpikeActivity extends Activity implements DataClient.OnDataChangedL
         Wearable.getDataClient(this).addListener(this);
         catchUpAcks();
         handler.post(poll);
+        if (waitingOnSettings) {   // back from "allow installs"
+            waitingOnSettings = false;
+            if (getPackageManager().canRequestPackageInstalls()) Installer.start(this);
+            else WatchInfo.update(this, "error", "Installs from Field Station are still off on the watch.");
+        }
     }
 
     @Override

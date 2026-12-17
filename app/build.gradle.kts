@@ -42,5 +42,6 @@ dependencies {
     // Wear OS Data Layer: notes from the watch (#38). The phone app's first library.
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // real org.json for unit tests (Android's is a stub there)
 }
 
