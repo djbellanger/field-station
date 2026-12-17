@@ -58,6 +58,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - New **JASPER** theme on the Pi, same colors as on the phone, so picking JASPER on either device shows it on both (#32)
 - **NEW THEME**: the first card on THEME makes your own theme. Type a name and tap SAVE; it starts black and white and shows up in the list. Tap any color to change it, in dark and light mode; changes save on their own. Your themes get RENAME and DELETE buttons (DELETE asks twice). Saved in `.state.json` as `custom_themes`, so they sync to the phone (#31)
 - Theme cards show the colors you changed, not just the theme's starting colors (#31)
+- **WI-FI** screen (SETTINGS > WI-FI, or WI-FI > on SYSTEM): nearby networks with signal bars, the one you're on, saved ones (even out of range) and open ones. Tap a new network to type its password (SHOW to check it) and join; tap a saved one to CONNECT, set a NEW PASSWORD, or FORGET it (asks twice). HIDDEN joins a network that doesn't broadcast its name. SCAN looks again, WI-FI ON/OFF turns the radio off to save battery (asks twice, since sync stops). A wrong password doesn't leave a broken saved network behind. Uses NetworkManager (`nmcli`), standard on Raspberry Pi OS Bookworm
 
 ### Changed
 - SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)

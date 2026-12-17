@@ -39,6 +39,16 @@ NOTES = {
 }
 
 
+WIFI = {"error": None, "radio": True, "ip": "192.168.43.57", "nets": [
+    {"ssid": "Pixel hotspot", "signal": 82, "security": "WPA2", "saved": "preconfigured", "active": True},
+    {"ssid": "Home", "signal": 64, "security": "WPA2 WPA3", "saved": "Home", "active": False},
+    {"ssid": "Dock 4 guest", "signal": 41, "security": "", "saved": None, "active": False},
+    {"ssid": "NETGEAR-5G-a-very-long-network-name-here", "signal": 22, "security": "WPA2", "saved": None,
+     "active": False},
+    {"ssid": "Cabin", "signal": None, "security": "", "saved": "Cabin", "active": False},
+    {"ssid": "Neighbor", "signal": 12, "security": "WPA2", "saved": None, "active": False}]}
+
+
 def setup():
     os.makedirs(fs.NOTES, exist_ok=True)
     for name, text in NOTES.items():
@@ -47,6 +57,7 @@ def setup():
     for name in run.DEFAULTS:
         run.setting(name)                   # writes the default settings files
     run.probe = lambda host, port: (host != "10.9.9.9", 12)   # no network in CI
+    run.wifi_state = lambda rescan=False: WIFI                # no nmcli in CI
 
 
 def main():
@@ -75,6 +86,29 @@ def main():
         app.stat = {n: run.probe(h, p) for n, h, p in run.status_checks()}
         app.stat_t = time.time()
 
+    def settle():
+        """Let a Wi-Fi job finish and hand its result to the app, as the main loop would."""
+        for _ in range(100):
+            for e in pygame.event.get():
+                if e.type == pygame.USEREVENT and getattr(e, "kind", "") == "wifi":
+                    app.handle_user(e)
+            if not getattr(app, "wifi_job", False) and not getattr(app, "wifi_quiet", False):
+                return
+            time.sleep(0.02)
+
+    def wifi(state=None):
+        run.wifi_state = lambda rescan=False: state or WIFI
+        app.wifi = None
+        app.open_wifi()
+        settle()
+
+    def wifi_pw(show=False):
+        wifi()
+        app.wifi_tap(WIFI["nets"][3])
+        app.set_text("hunter2isnotit")
+        if show:
+            app.wform_show()
+
     steps = [
         ("home", app.go_home),
         ("problem", lambda: app.open_note("problem")),
@@ -90,6 +124,16 @@ def main():
         ("today", app.open_today),
         ("status", status_ready),
         ("system", app.open_system),
+        ("wifi", wifi),
+        ("wifi_page2", lambda: app.wifi_turn(1, 2)),
+        ("wifi_connected", lambda: (wifi(), app.wifi_tap(WIFI["nets"][0]))),
+        ("wifi_saved", lambda: (app.open_wifi(), app.wifi_tap(WIFI["nets"][4]))),
+        ("wifi_password", wifi_pw),
+        ("wifi_password_shown", lambda: wifi_pw(True)),
+        ("wifi_hidden", lambda: (wifi(), app.open_wform(None, hidden=True), app.set_text("Barn"))),
+        ("wifi_off", lambda: wifi(dict(WIFI, radio=False, nets=[], ip=""))),
+        ("wifi_empty", lambda: wifi(dict(WIFI, nets=[], ip=""))),
+        ("wifi_no_nm", lambda: wifi({"error": "nonm", "radio": False, "nets": [], "ip": ""})),
         ("theme", app.open_theme),
         ("wheel", lambda: app.open_wheel(2, fs.FG, "theme")),
         ("cyber_home", lambda: (app.set_theme("cyber"), app.go_home())),
@@ -126,7 +170,8 @@ def main():
     ]
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
-           "spin_running", "today", "status", "system", "theme", "settings", "layout"]
+           "spin_running", "today", "status", "system", "wifi", "wifi_connected", "wifi_password", "theme",
+           "settings", "layout"]
     by_name = dict(steps)
     steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
     steps += [("large_" + n, by_name[n]) for n in big]
