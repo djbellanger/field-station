@@ -13,6 +13,7 @@ Notes are plain Markdown files in `~/FieldNotes`. The [Android app](../README.md
 - **Spin:** one small task picked for you, with a 10 minute timer
 - **Today:** what you should be doing now and what's next, from your own schedule file
 - **Status:** up/down lights for things on your network
+- **Wi-Fi:** see nearby networks, join one with a password, add a hidden network, switch between saved ones, forget one, or turn Wi-Fi off. Open it from SETTINGS or the Wi-Fi line on SYSTEM
 - **Note log** with delete (deleted notes go to `FieldNotes/.trash`, so they can be recovered)
 - **Phone-style keyboard:** hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps
 - **10 themes**, dark or light. Tap any theme color to change it with a color wheel, saved per theme. Optional CRT scanlines (AUTO, OFF, SOFT, MEDIUM, STRONG)
@@ -70,6 +71,8 @@ Theme, colors and scanlines are saved in `~/FieldNotes/.state.json`.
 
 - **UPDATE says it failed:** run `cd ~/field-station && git config core.fileMode false && git checkout -- . && git pull`
 - **No voice:** SYSTEM shows the mic and the voice model status. Check that the USB mic is plugged in and the model folder exists
+- **WI-FI says it needs NetworkManager:** the Wi-Fi screen uses `nmcli`, which comes with Raspberry Pi OS Bookworm. On older systems, add networks with `sudo raspi-config` instead
+- **WI-FI says "Not allowed":** your user needs permission to change networks. The default Pi user has it; for another user run `sudo usermod -aG netdev $USER` and reboot
 - **SYNC OFF on the home screen:** Syncthing isn't running on the Pi
 - **Deleted a note by mistake:** it's in `~/FieldNotes/.trash`; move it back to `~/FieldNotes`
 

@@ -7,6 +7,7 @@ Runs the v1 app in field_station.py and adds five screens on top:
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
   STATUS       up/down lights for things on the network (Grove server, etc.)
+  WI-FI        join, switch and forget Wi-Fi networks (NetworkManager), from SETTINGS or SYSTEM
 plus a phone-style keyboard (hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps),
 DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
 and UPDATE, which pulls the newest code from GitHub and restarts.
@@ -16,7 +17,7 @@ Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obs
   today.md        one "HH:MM thing" per line, for TODAY
   status.txt      one "Name host port" per line, for STATUS
 """
-import os, sys, re, time, math, random, socket, colorsys, threading, datetime, subprocess
+import os, sys, re, time, math, random, shutil, socket, colorsys, threading, datetime, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -331,6 +332,139 @@ def probe(host, port):
         return False, None
 
 
+# ---------------------------------------------------------------- Wi-Fi (NetworkManager, the Bookworm default)
+WIFI_TYPE = "802-11-wireless"
+
+
+def nm_split(line):
+    """One line of `nmcli -t` output into fields. nmcli escapes ':' and '\\' inside values with a backslash."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur += ch
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
+def nm(args, timeout=15):
+    """Run nmcli: (ok, stdout, stderr). If NetworkManager says no, try once more through sudo -n."""
+    def go(cmd):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return r.returncode == 0, r.stdout, r.stderr.strip()
+        except subprocess.TimeoutExpired:
+            return False, "", "Timeout"
+        except OSError as e:
+            return False, "", str(e)
+    ok, out, err = go(["nmcli"] + args)
+    if not ok and ("authoriz" in err.lower() or "privileges" in err.lower()):
+        ok2, out2, err2 = go(["sudo", "-n", "nmcli"] + args)
+        if ok2:
+            return ok2, out2, err2
+    return ok, out, err
+
+
+def wifi_saved():
+    """Saved Wi-Fi profiles: {ssid: (profile name, active)}. Imager names its profile 'preconfigured', so ask each one."""
+    ok, out, _ = nm(["-t", "-f", "NAME,TYPE,DEVICE", "connection", "show"])
+    saved = {}
+    for ln in out.splitlines():
+        p = nm_split(ln)
+        if len(p) >= 3 and p[1] == WIFI_TYPE:
+            _, ssid, _ = nm(["-g", "802-11-wireless.ssid", "connection", "show", "id", p[0]])
+            ssid = nm_split(ssid.strip())[0] if ssid.strip() else p[0]
+            if ssid not in saved or p[2]:
+                saved[ssid] = (p[0], bool(p[2]))
+    return saved
+
+
+def wifi_state(rescan=False):
+    """Everything the WI-FI screen shows. Slow (a scan takes a few seconds): call it off the main thread."""
+    if not shutil.which("nmcli"):
+        return {"error": "nonm", "radio": False, "nets": [], "ip": ""}
+    ok, out, err = nm(["radio", "wifi"])
+    radio = out.strip() == "enabled"
+    saved = wifi_saved()
+    seen = {}
+    if radio:
+        args = ["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan"]
+        ok, out, _ = nm(args + ["yes" if rescan else "auto"], timeout=30)
+        if not ok and rescan:   # NetworkManager refuses scans that come too close together
+            ok, out, _ = nm(args + ["auto"], timeout=30)
+        for ln in out.splitlines():
+            p = nm_split(ln)
+            if len(p) < 4 or not p[1].strip():
+                continue          # hidden networks have no name to show
+            ssid, sig = p[1], int(p[2]) if p[2].isdigit() else 0
+            sec = "" if p[3].strip() in ("", "--") else p[3].strip()
+            n = seen.get(ssid)
+            if not n or sig > n["signal"]:
+                seen[ssid] = {"ssid": ssid, "signal": sig, "security": sec, "active": p[0].strip() == "*" or
+                              (n or {}).get("active", False)}
+            elif p[0].strip() == "*":
+                n["active"] = True
+    nets = []
+    for ssid, n in seen.items():
+        con, active = saved.get(ssid, (None, False))
+        n.update(saved=con, active=n["active"] or active)
+        nets.append(n)
+    for ssid, (con, active) in saved.items():
+        if ssid not in seen:      # saved but not in range right now: still listed, so it can be forgotten
+            nets.append({"ssid": ssid, "signal": None, "security": "", "saved": con, "active": active})
+    nets.sort(key=lambda n: (not n["active"], n["signal"] is None, not n["saved"], -(n["signal"] or 0),
+                             n["ssid"].lower()))
+    ip = (fs.run(["hostname", "-I"]).split() or [""])[0]
+    return {"error": None, "radio": radio, "nets": nets, "ip": ip}
+
+
+def wifi_error(err):
+    """nmcli's error, in words that fit a toast."""
+    e = err.lower()
+    if "secrets were required" in e or "psk" in e or "802-1x" in e or "wrong password" in e:
+        return "Wrong password."
+    if "no network with ssid" in e:
+        return "Can't see that network. Move closer, then SCAN."
+    if "authoriz" in e or "privileges" in e:
+        return "Not allowed to change Wi-Fi on this Pi."
+    if "timeout" in e:
+        return "No answer from that network."
+    last = [ln for ln in err.splitlines() if ln.strip()]
+    msg = last[-1] if last else "Couldn't connect."
+    return re.sub(r"^Error:\s*", "", msg)[:46]
+
+
+def wifi_connect(ssid, password="", profile=None, hidden=False):
+    """Join a network: a saved profile (optionally with a new password) or a new one. Returns (ok, message)."""
+    if profile:
+        if password:
+            ok, _, err = nm(["connection", "modify", "id", profile, "wifi-sec.key-mgmt", "wpa-psk",
+                             "wifi-sec.psk", password])
+            if not ok:
+                return False, wifi_error(err)
+        ok, _, err = nm(["--wait", "45", "connection", "up", "id", profile], timeout=60)
+    else:
+        before = {con for con, _ in wifi_saved().values()}
+        args = ["--wait", "45", "device", "wifi", "connect", ssid]
+        if password:
+            args += ["password", password]
+        if hidden:
+            args += ["hidden", "yes"]
+        ok, _, err = nm(args, timeout=60)
+        if not ok:   # don't leave a half-made profile behind (wrong password, out of range)
+            for con, _ in wifi_saved().values():
+                if con not in before:
+                    nm(["connection", "delete", "id", con])
+    return (True, f"Connected to {ssid}.") if ok else (False, wifi_error(err))
+
+
 # ---------------------------------------------------------------- new screens
 
 class App2(fs.App):
@@ -614,7 +748,12 @@ class App2(fs.App):
 
     def refresh_sys(self):
         super().refresh_sys()
+        self.sysinfo["Wi-Fi"] = self.sysinfo.get("Wi-Fi", "")[:24]   # room for the CHANGE button
         self.sysinfo["JASPER"] = self.jasper_label()
+
+    def draw_system(self):
+        super().draw_system()
+        self.button((fs.W - 186, 52, 170, 36), "WI-FI >", self.open_wifi, size=18)
 
     def jasper_label(self):
         if self.jasper:
@@ -726,6 +865,7 @@ class App2(fs.App):
         self.button((12, y, 200, 62), "< HOME", self.go_home)
         self.button((224, y, 200, 62), "THEME", self.open_theme)
         self.button((436, y, 200, 62), "SYSTEM", self.open_system)
+        self.button((648, y, 140, 62), "WI-FI", self.open_wifi)
 
     # ----- HOME LAYOUT
     def open_layout(self):
@@ -856,6 +996,298 @@ class App2(fs.App):
             self.text("checking" if ok is None else (f"UP {ms} ms" if ok else "DOWN"), (330, y + 2), 22, col)
             self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
         self.footer_home([("CHECK NOW", self.refresh_status, None)])
+
+    # ----- WI-FI: see networks, join one, forget one, turn Wi-Fi on or off
+    WIFI_PER = 5
+
+    def open_wifi(self):
+        back_from_net = self.mode in ("wifinet", "wifipw")
+        self.mode = "wifi"
+        self.keyboard = False
+        if not back_from_net or getattr(self, "wifi", None) is None:
+            self.wifi_page = 0
+            self.wifi_refresh(rescan=getattr(self, "wifi", None) is None)
+        self.dirty = True
+
+    def wifi_work(self, busy, fn=None, rescan=False):
+        """Run fn() (returns (ok, message)) off the main thread, then reload the list.
+        With no busy text it's a quiet refresh: it never blocks a tap, and is skipped while anything else runs."""
+        if busy and getattr(self, "wifi_job", False):
+            self.say("Wait, still busy.", fs.WARN, 2)
+            return
+        if not busy and (getattr(self, "wifi_job", False) or getattr(self, "wifi_quiet", False)):
+            return
+        self.wifi_gen = getattr(self, "wifi_gen", 0) + 1
+        gen = self.wifi_gen
+        if busy:
+            self.wifi_job, self.wifi_busy = True, busy
+        else:
+            self.wifi_quiet = True
+        self.wifi_t = time.time()
+        self.dirty = True
+
+        def work():
+            ok, msg = True, ""
+            try:
+                if fn:
+                    ok, msg = fn()
+            except Exception as ex:
+                ok, msg = False, f"Wi-Fi error: {ex.__class__.__name__}"
+            try:
+                state = wifi_state(rescan)
+            except Exception:
+                state = None
+            fs.post("wifi", ok=ok, msg=msg, state=state, gen=gen, quiet=not busy)
+        threading.Thread(target=work, daemon=True).start()
+
+    def wifi_refresh(self, rescan=False):
+        self.wifi_work("Scanning..." if rescan else "", rescan=rescan)
+
+    def wifi_scan(self):
+        self.wifi_work("Scanning...", rescan=True)
+
+    def wifi_done(self, e):
+        """A Wi-Fi job finished (main thread)."""
+        if e.quiet:
+            self.wifi_quiet = False
+            if getattr(self, "wifi_job", False):
+                return            # an action started meanwhile; its own reload is newer
+        else:
+            self.wifi_job, self.wifi_busy = False, ""
+        if e.state is not None:
+            self.wifi = e.state
+            if self.mode == "wifinet":   # keep the open network's details current
+                self.wifi_net = next((n for n in self.wifi_nets() if n["ssid"] == self.wifi_net["ssid"]),
+                                     self.wifi_net)
+        if e.msg:
+            self.say(e.msg, None if e.ok else fs.WARN, 3)
+
+    def wifi_nets(self):
+        return (getattr(self, "wifi", None) or {}).get("nets", [])
+
+    def wifi_active(self):
+        return next((n for n in self.wifi_nets() if n["active"]), None)
+
+    @staticmethod
+    def wifi_bars(sig):
+        return 0 if sig is None else 1 + (sig >= 30) + (sig >= 55) + (sig >= 80)
+
+    def draw_bars(self, x, y, sig, col):
+        on = self.wifi_bars(sig)
+        for i in range(4):
+            h = 6 + i * 5
+            pygame.draw.rect(self.s, col if i < on else fs.DIM, (x + i * 8, y + 22 - h, 5, h), border_radius=1)
+
+    def draw_wifi(self):
+        w = getattr(self, "wifi", None)
+        busy = getattr(self, "wifi_busy", "")
+        if w and not busy and not w.get("error") and time.time() - getattr(self, "wifi_t", 0) > 20:
+            self.wifi_refresh()   # quiet refresh, no new scan
+        act = self.wifi_active()
+        right = "off" if w and not w["radio"] and not w.get("error") else (act["ssid"][:22] if act else "not connected")
+        self.header("WI-FI", right)
+        nets = self.wifi_nets()
+        pages = max(1, (len(nets) + self.WIFI_PER - 1) // self.WIFI_PER)
+        self.wifi_page = min(getattr(self, "wifi_page", 0), pages - 1)
+        cx = fs.W // 2
+        if w is None:
+            self.text("Looking for networks...", (cx, 190), 24, fs.MID, center=True)
+        elif w.get("error") == "nonm":
+            self.text("Wi-Fi settings need NetworkManager.", (cx, 170), 24, fs.MID, center=True)
+            self.text("It comes with Raspberry Pi OS Bookworm and newer.", (cx, 210), 18, fs.DIM, center=True)
+        elif not w["radio"]:
+            self.text("Wi-Fi is off.", (cx, 170), 28, fs.MID, center=True)
+            self.text("Tap WI-FI ON to turn it back on. Sync needs it.", (cx, 214), 18, fs.DIM, center=True)
+        elif not nets:
+            self.text("No networks found.", (cx, 170), 24, fs.MID, center=True)
+            self.text("Tap SCAN to look again, or HIDDEN for one that doesn't show.", (cx, 210), 18, fs.DIM,
+                      center=True)
+        rh, gap = 56, 8
+        for i, n in enumerate(nets[self.wifi_page * self.WIFI_PER:(self.wifi_page + 1) * self.WIFI_PER]):
+            y = 54 + i * (rh + gap)
+            r = pygame.Rect(12, y, fs.W - 24, rh)
+            away = n["signal"] is None
+            pygame.draw.rect(self.s, fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.FG if n["active"] else (fs.OUTLINE or fs.DIM), r, 3 if n["active"] else 2,
+                             border_radius=8)
+            self.draw_bars(r.x + 16, y + 16, n["signal"], fs.FG)
+            tag = ("CONNECTED" if n["active"] else "OUT OF RANGE" if away else "SAVED" if n["saved"] else
+                   "OPEN" if not n["security"] else "")
+            tcol = fs.FG if n["active"] else fs.WARN if tag == "OPEN" else fs.DIM if away else fs.MID
+            tw = fs.font(16).size(tag)[0] if tag else 0
+            name, f = n["ssid"], fs.font(22)
+            while f.size(name)[0] > r.w - 90 - tw and len(name) > 4:
+                name = name[:-4] + "..."
+            self.text(name, (r.x + 66, y + 14), 22, fs.DIM if away else fs.FG)
+            if tag:
+                self.text(tag, (r.right - 16 - tw, y + 19), 16, tcol)
+            self.buttons.append((r, lambda n=n: self.wifi_tap(n)))
+        # status line: what it's doing, or where you are
+        if busy:
+            line, col = busy, fs.WARN
+        elif act:
+            line, col = f"On {act['ssid']}" + (f"   IP {w['ip']}" if w.get("ip") else ""), fs.MID
+        else:
+            line, col = ("Not connected. Tap a network to join." if w and w["radio"] else ""), fs.MID
+        size = 17
+        while size > 10 and fs.font(size).size(line)[0] > fs.W - 48:
+            size -= 1
+        self.text(line, (24, 380), size, col)
+        # footer
+        y, bw = fs.H - 70, (fs.W - 24 - 5 * 8) // 6
+        on = bool(w and w["radio"])
+        nm_ok = bool(w and not w.get("error"))
+        row = [("< HOME", self.go_home, None, False),
+               ("WI-FI\n" + ("ON" if on else "OFF"), self.wifi_toggle, None, on),
+               ("HIDDEN", lambda: self.open_wform(None, hidden=True), None, False),
+               ("SCAN", self.wifi_scan, None, False),
+               ("PREV", lambda: self.wifi_turn(-1, pages), fs.DIM if self.wifi_page == 0 else None, False),
+               ("NEXT", lambda: self.wifi_turn(1, pages), fs.DIM if self.wifi_page >= pages - 1 else None, False)]
+        for i, (label, cb, col, active) in enumerate(row):
+            if 0 < i < 4 and not nm_ok:
+                col, cb = fs.DIM, (lambda: None)
+            self.button((12 + i * (bw + 8), y, bw, 58), label, cb, col, active=active, size=18)
+
+    def wifi_turn(self, d, pages):
+        self.wifi_page = max(0, min(pages - 1, self.wifi_page + d))
+
+    def wifi_toggle(self):
+        w = getattr(self, "wifi", None)
+        if not w or w.get("error"):
+            return
+        if w["radio"]:
+            if not self.ask_confirm("wifioff", "Tap again. Sync stops until Wi-Fi is on."):
+                return
+            self.wifi_work("Turning Wi-Fi off...", lambda: self.wifi_radio(False))
+        else:
+            self.wifi_work("Turning Wi-Fi on...", lambda: self.wifi_radio(True))
+
+    @staticmethod
+    def wifi_radio(on):
+        ok, _, err = nm(["radio", "wifi", "on" if on else "off"])
+        if ok and on:
+            time.sleep(4)   # give it a moment to find networks before the list reloads
+        return ok, ("Wi-Fi on." if on else "Wi-Fi off.") if ok else wifi_error(err)
+
+    def wifi_tap(self, n):
+        if n["saved"] or n["active"]:
+            self.wifi_net = n
+            self.mode = "wifinet"
+        elif not n["security"]:
+            self.wifi_join(n["ssid"])
+        else:
+            self.open_wform(n)
+
+    def wifi_join(self, ssid, password="", profile=None, hidden=False):
+        self.mode = "wifi"
+        self.wifi_work(f"Connecting to {ssid}...", lambda: wifi_connect(ssid, password, profile, hidden))
+
+    # one saved network: connect, new password, forget
+    def draw_wifinet(self):
+        n = self.wifi_net
+        self.header("WI-FI", "saved network")
+        name, f = n["ssid"], fs.font(30)
+        while f.size(name)[0] > fs.W - 48 and len(name) > 4:
+            name = name[:-4] + "..."
+        self.text(name, (24, 62), 30)
+        rows = [("Status", "connected" if n["active"] else "out of range" if n["signal"] is None else "in range"),
+                ("Signal", "-" if n["signal"] is None else f"{n['signal']}%"),
+                ("Security", n["security"] or ("open" if n["signal"] is not None else "-")),
+                ("Saved as", n["saved"] or "-")]
+        if n["active"] and (self.wifi or {}).get("ip"):
+            rows.append(("IP", self.wifi["ip"]))
+        for i, (k, v) in enumerate(rows):
+            y = 116 + i * 40
+            self.text(k, (24, y), 22, fs.MID)
+            self.text(v[:34], (200, y), 22)
+        if n["signal"] is not None:
+            self.draw_bars(330, 116 + 40, n["signal"], fs.FG)
+        armed = self.confirm and self.confirm[0] == "wififorget" and time.time() < self.confirm[1]
+        y, bw = fs.H - 70, (fs.W - 24 - 3 * 8) // 4
+        self.button((12, y, bw, 58), "< WI-FI", self.open_wifi, size=20)
+        self.button((12 + (bw + 8), y, bw, 58), "CONNECTED" if n["active"] else "CONNECT",
+                    (lambda: None) if n["active"] else (lambda: self.wifi_join(n["ssid"], profile=n["saved"])),
+                    fs.DIM if n["active"] else fs.WARN, size=20)
+        self.button((12 + 2 * (bw + 8), y, bw, 58), "NEW\nPASSWORD", lambda: self.open_wform(n), size=18)
+        self.button((12 + 3 * (bw + 8), y, bw, 58), "SURE?" if armed else "FORGET", self.wifi_forget, fs.RED,
+                    active=armed, size=20)
+
+    def wifi_forget(self):
+        n = self.wifi_net
+        msg = "Tap again. You'll drop off this network." if n["active"] else "Tap FORGET again to remove it"
+        if not self.ask_confirm("wififorget", msg):
+            return
+        self.mode = "wifi"
+
+        def go():
+            ok, _, err = nm(["connection", "delete", "id", n["saved"]])
+            return ok, f"Forgot {n['ssid']}." if ok else wifi_error(err)
+        self.wifi_work(f"Forgetting {n['ssid']}...", go)
+
+    # typing a network name (hidden networks) and password, with the on-screen keyboard
+    def open_wform(self, n, hidden=False):
+        if hidden and not (getattr(self, "wifi", None) or {}).get("radio"):
+            return
+        self.wform = {"ssid": n["ssid"] if n else "", "pw": "", "profile": n["saved"] if n else None,
+                      "hidden": hidden, "step": "ssid" if hidden else "pw", "show": False,
+                      "back": "wifinet" if n and n["saved"] else "wifi"}
+        self.mode = "wifipw"
+        self.keyboard = True
+        self.sym = self.caps = self.shift = self.shift_manual = False
+        self.dirty = True
+
+    def wform_cancel(self):
+        self.keyboard = False
+        self.mode = self.wform["back"]
+        self.dirty = True
+
+    def wform_next(self):
+        f = self.wform
+        if f["step"] == "ssid":
+            if not f["ssid"].strip():
+                self.say("Type the network name first.", fs.WARN, 2)
+                return
+            f["step"] = "pw"
+            self.dirty = True
+            return
+        pw = f["pw"]
+        if (pw or not f["hidden"]) and not 8 <= len(pw) <= 63:
+            self.say("Wi-Fi passwords are 8 to 63 characters.", fs.WARN, 3)
+            return
+        self.keyboard = False
+        self.wifi_join(f["ssid"].strip() if f["hidden"] else f["ssid"], pw, f["profile"], f["hidden"])
+
+    def wform_show(self):
+        self.wform["show"] = not self.wform["show"]
+        self.dirty = True
+
+    def draw_wifipw(self):
+        f = self.wform
+        pw_step = f["step"] == "pw"
+        title = ("HIDDEN NETWORK" if f["hidden"] else "NEW PASSWORD" if f["profile"] else "JOIN NETWORK")
+        self.header(title, (f["ssid"][:24] if pw_step else "step 1 of 2: name") if f["hidden"] or pw_step else "")
+        label = ("Password" + ("  (leave empty for an open network)" if f["hidden"] else "")) if pw_step \
+            else "Network name (exactly as it is, capitals count)"
+        self.text(label, (16, 52), 16, fs.MID)
+        box = pygame.Rect(12, 74, fs.W - 24, 56)
+        pygame.draw.rect(self.s, fs.PANEL, box, border_radius=10)
+        pygame.draw.rect(self.s, fs.OUTLINE or fs.FG, box, 2, border_radius=10)
+        val = f["pw"] if pw_step else f["ssid"]
+        shown = val if (not pw_step or f["show"]) else "*" * len(val)
+        cursor = "_" if int(time.time() * 2) % 2 else " "
+        fnt = fs.font(26)
+        while fnt.size(shown + "_")[0] > box.w - 100 and shown:
+            shown = shown[1:]   # long text scrolls: show the end you're typing
+        self.text(shown + cursor, (box.x + 14, box.y + 12), 26)
+        self.text(f"{len(val)}", (box.right - 50, box.y + 18), 16, fs.DIM)
+        y, bw = 140, (fs.W - 24 - 2 * 10) // 3
+        self.button((12, y, bw, 52), "CANCEL", self.wform_cancel, size=20)
+        if pw_step:
+            self.button((12 + bw + 10, y, bw, 52), "HIDE" if f["show"] else "SHOW", self.wform_show, size=20,
+                        active=f["show"])
+        self.button((12 + 2 * (bw + 10), y, bw, 52), "CONNECT" if pw_step else "NEXT", self.wform_next,
+                    fs.WARN, size=20)
+        self.draw_keyboard()
 
     # ----- SCANLINE TEXTURE (any theme, light or dark)
     SCAN_LEVELS = [("AUTO", None), ("OFF", 0.0), ("SOFT", 0.25), ("MEDIUM", 0.45), ("STRONG", 0.7)]
@@ -1113,6 +1545,8 @@ class App2(fs.App):
     def current_text(self):
         if self.mode == "tname":
             return self.tname["text"]
+        if self.mode == "wifipw":
+            return self.wform[self.wform["step"]]
         return super().current_text()
 
     def set_text(self, t):
@@ -1120,9 +1554,24 @@ class App2(fs.App):
             self.tname["text"] = t[:16]
             self.dirty = True
             return
+        if self.mode == "wifipw":
+            self.wform[self.wform["step"]] = t[:32 if self.wform["step"] == "ssid" else 63]
+            self.dirty = True
+            return
         super().set_text(t)
 
     def key_press(self, ch):
+        if self.mode == "wifipw":
+            if ch == "ENTER":
+                self.wform_next()
+            elif ch == "BACK":
+                self.set_text(self.current_text()[:-1])
+            elif ch != "\n":
+                if self.shift:
+                    ch = ch.upper()
+                    self.shift = False
+                self.set_text(self.current_text() + ch)
+            return
         if self.mode == "tname":
             if ch == "ENTER":
                 self.tname_save()
@@ -1293,6 +1742,8 @@ class App2(fs.App):
     SYM = ["1234567890", "@#$_&-+()/", "*\"':;!?%"]
 
     def want_caps(self):
+        if self.mode == "wifipw":
+            return False          # names and passwords: no automatic capitals
         t = self.current_text().rstrip(" ")
         return t == "" or t.endswith((".", "?", "!", "\n"))
 
@@ -1334,7 +1785,9 @@ class App2(fs.App):
                 dx = x + len(chars) * unit
                 key(dx, y, fs.W - 4 - dx, "del", None, "DEL <")
         y = y0 + 4 + 3 * (kh + gap)
-        enter = "SAVE" if self.mode == "tname" else "ENTER" if self.kind == "quick" else "NEXT"
+        enter = ("SAVE" if self.mode == "tname" else
+                 ("JOIN" if self.wform["step"] == "pw" else "NEXT") if self.mode == "wifipw" else
+                 "ENTER" if self.kind == "quick" else "NEXT")
         row = [(int(unit * 1.5), "sym", None, "ABC" if self.sym else "123"), (unit, "char", ",", ","),
                (unit * 5, "char", " ", "SPACE"), (unit, "char", ".", "."), (0, "enter", None, enter)]
         x = 4
@@ -1352,7 +1805,7 @@ class App2(fs.App):
         if self.mode == "theme" and self.THEME_AREA.collidepoint(pos):
             self.tdrag = {"start": pos, "off": getattr(self, "theme_off", 0), "moved": False}
             return
-        if self.mode in ("edit", "tname") and self.keyboard:
+        if self.mode in ("edit", "tname", "wifipw") and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
                     self.held = ((time.time(), kind, val), alt, time.time())
@@ -1392,7 +1845,7 @@ class App2(fs.App):
 
     def kb_repeat(self):
         """Holding DEL repeats: letters first, then whole words after 1.5 s."""
-        if not self.held or self.held[0][1] != "del" or self.mode not in ("edit", "tname"):
+        if not self.held or self.held[0][1] != "del" or self.mode not in ("edit", "tname", "wifipw"):
             return
         (t0, _, _), alt, last = self.held
         now = time.time()
@@ -1463,7 +1916,27 @@ class App2(fs.App):
                 fs.post("update", msg="Update failed.", restart=False)
         threading.Thread(target=work, daemon=True).start()
 
+    def handle_key(self, e):
+        if self.mode == "wifipw":
+            if e.key == pygame.K_ESCAPE:
+                self.wform_cancel()
+            elif e.key == pygame.K_BACKSPACE:
+                self.set_text(self.current_text()[:-1])
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.wform_next()
+            elif e.unicode and e.unicode.isprintable():
+                self.set_text(self.current_text() + e.unicode)
+            return
+        if e.key == pygame.K_ESCAPE and self.mode == "wifinet":
+            self.open_wifi()
+            return
+        super().handle_key(e)
+
     def handle_user(self, e):
+        if e.kind == "wifi":
+            self.wifi_done(e)
+            self.dirty = True
+            return
         if e.kind == "jasper":
             if e.what == "status":
                 self.jstatus = e.data.get("text", "")
