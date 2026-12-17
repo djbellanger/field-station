@@ -7,7 +7,8 @@ Runs the v1 app in field_station.py and adds five screens on top:
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
   STATUS       up/down lights for things on the network (Grove server, etc.)
-  WI-FI        join, switch and forget Wi-Fi networks (NetworkManager), from SETTINGS or SYSTEM
+  SYSTEM       the hub for everything else: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO, UPDATE
+  WI-FI        join, switch and forget Wi-Fi networks (NetworkManager)
 plus a phone-style keyboard (hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps),
 DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
 and UPDATE, which pulls the newest code from GitHub and restarts.
@@ -748,12 +749,103 @@ class App2(fs.App):
 
     def refresh_sys(self):
         super().refresh_sys()
-        self.sysinfo["Wi-Fi"] = self.sysinfo.get("Wi-Fi", "")[:24]   # room for the CHANGE button
-        self.sysinfo["JASPER"] = self.jasper_label()
+        info = dict(self.sysinfo)   # build a new dict and swap it in: draw may be reading the old one
+        info["JASPER"] = self.jasper_label()
+        self.sysinfo = info
+
+    def sys_tick(self):
+        """Device facts for SYSTEM and DEVICE INFO, read off the main thread every 5 s so taps never wait on them."""
+        if time.time() - self.sys_t > 5:
+            self.sys_t = time.time()
+
+            def work():
+                try:
+                    self.refresh_sys()
+                except Exception:
+                    pass
+                self.dirty = True
+            threading.Thread(target=work, daemon=True).start()
+
+    # ----- navigation: SYSTEM is the hub; every screen under it has one way back, bottom left
+    SUBS = ("settings", "theme", "layout", "wifi", "info")
+
+    def enter(self, mode):
+        """Open a screen and remember where you came from (HOME or SYSTEM), so BACK goes there."""
+        if self.mode in ("home", "system"):
+            self.came_from = self.mode
+        self.mode = mode
+        self.dirty = True
+
+    def go_back(self):
+        if getattr(self, "came_from", "system") == "home":
+            self.go_home()
+        else:
+            self.open_system()
+
+    def back_label(self):
+        return "< HOME" if getattr(self, "came_from", "system") == "home" else "< SYSTEM"
+
+    def back_button(self):
+        self.button((12, fs.H - 74, 200, 62), self.back_label(), self.go_back)
+
+    def crumb(self, name):
+        return name if getattr(self, "came_from", "system") == "home" else "SYSTEM > " + name
+
+    def header(self, title, right=""):
+        """v1 header, but the right side gives way when a long title (SYSTEM > ...) needs the room."""
+        r = right or datetime.datetime.now().strftime("%H:%M")
+        if fs.font(24).size(title)[0] + fs.font(22).size(r)[0] + 44 > fs.W:
+            r = " "
+        super().header(title, r)
+
+    def open_system(self):
+        self.mode = "system"
+        self.dirty = True
 
     def draw_system(self):
-        super().draw_system()
-        self.button((fs.W - 186, 52, 170, 36), "WI-FI >", self.open_wifi, size=18)
+        self.sys_tick()
+        info = self.sysinfo
+        self.header("SYSTEM", "v" + fs.VERSION)
+        st = self.state
+        theme = next((t[1] for t in fs.THEMES if t[0] == st.get("theme", "wasteland")), "WASTELAND")
+        order, hidden, _ = layout(st)
+        size = {"S": "small", "M": "medium", "L": "large"}.get(st.get("text_size"), "medium")
+        wifi = info.get("Wi-Fi", "...")
+        tiles = [("WI-FI", wifi if wifi != "not connected" else "not connected", self.open_wifi,
+                  fs.WARN if wifi == "not connected" else None),
+                 ("THEME", theme.lower(), self.open_theme, None),
+                 ("SETTINGS", f"text {size}, spin {spin_mins(st)} min", self.open_settings, None),
+                 ("HOME LAYOUT", f"{len(order) - len(hidden)} of {len(order)} tiles shown", self.open_layout, None),
+                 ("DEVICE INFO", "IP " + info.get("IP", "...") if info else "IP ...", self.open_info, None),
+                 ("UPDATE", "get the newest version", self.update_app, None)]
+        tw, th, gap = (fs.W - 24 - 2 * 12) // 3, 158, 12
+        for i, (name, sub, cb, col) in enumerate(tiles):
+            x, y = 12 + (i % 3) * (tw + gap), 56 + (i // 3) * (th + gap)
+            r = pygame.Rect(x, y, tw, th)
+            self.button(r, "", cb, col)
+            self.text(name, (r.centerx, r.y + 46), 28, col or fs.FG, center=True)
+            f, sub = fs.font(16), sub or ""
+            while f.size(sub)[0] > tw - 20 and len(sub) > 4:
+                sub = sub[:-4] + "..."
+            self.text(sub, (r.centerx, r.y + 96), 16, fs.MID, center=True)
+        y = fs.H - 70
+        self.button((12, y, 200, 58), "< HOME", self.go_home)
+        bw = 150
+        for i, (label, cb, col) in enumerate([("EXIT APP", self.exit_app, fs.WARN), ("REBOOT", self.reboot, fs.WARN),
+                                              ("POWER OFF", self.poweroff, fs.RED)]):
+            self.button((fs.W - 12 - (3 - i) * bw - (2 - i) * 8, y, bw, 58), label, cb, col, size=20)
+
+    def open_info(self):
+        self.enter("info")
+
+    def draw_info(self):
+        self.sys_tick()
+        self.header(self.crumb("DEVICE INFO"))
+        for i, (k, v) in enumerate(self.sysinfo.items()):
+            y = 58 + i * 36
+            self.text(k, (30, y), 22, fs.MID)
+            self.text(v[:40], (230, y), 22)
+        self.back_button()
 
     def jasper_label(self):
         if self.jasper:
@@ -825,11 +917,7 @@ class App2(fs.App):
 
     # ----- SETTINGS
     def open_settings(self):
-        self.mode = "settings"
-        self.dirty = True
-
-    def system_second(self):
-        return ("SETTINGS", self.open_settings)
+        self.enter("settings")
 
     def set_pref(self, key, val):
         self.state[key] = val
@@ -839,7 +927,7 @@ class App2(fs.App):
 
     def draw_settings(self):
         st = self.state
-        self.header("SETTINGS")
+        self.header(self.crumb("SETTINGS"))
         self.text("TEXT SIZE", (16, 60), 20, fs.MID)
         cur = st.get("text_size") if st.get("text_size") in TEXT_SIZES else "M"
         bw = (fs.W - 24 - 2 * 10) // 3
@@ -853,24 +941,19 @@ class App2(fs.App):
             self.button((12 + i * (bw + 10), 200, bw, 66), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
                         active=m == cur, size=24)
         self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
-        self.button((12, 314, 380, 62), "HOME LAYOUT", self.open_layout, size=22)
+        self.text("JASPER", (16, 336), 20, fs.MID)
         if self.jasper:
             on = self.state.get("hey_jasper", True)
-            self.button((404, 314, 384, 62), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
+            self.button((160, 322, 400, 56), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
                         size=22, active=on)
         else:
             label = "GET JASPER (add-on)" if not os.path.isdir(JASPER_DIR) else "JASPER DIDN'T LOAD"
-            self.button((404, 314, 384, 62), label, self.jasper_install, size=22)
-        y = fs.H - 74
-        self.button((12, y, 200, 62), "< HOME", self.go_home)
-        self.button((224, y, 200, 62), "THEME", self.open_theme)
-        self.button((436, y, 200, 62), "SYSTEM", self.open_system)
-        self.button((648, y, 140, 62), "WI-FI", self.open_wifi)
+            self.button((160, 322, 400, 56), label, self.jasper_install, size=22)
+        self.back_button()
 
     # ----- HOME LAYOUT
     def open_layout(self):
-        self.mode = "layout"
-        self.dirty = True
+        self.enter("layout")
 
     def layout_toggle(self, t):
         order, hidden, colors = layout(self.state)
@@ -898,7 +981,7 @@ class App2(fs.App):
 
     def draw_layout(self):
         order, hidden, colors = layout(self.state)
-        self.header("HOME LAYOUT", "name: show/hide   square: color")
+        self.header(self.crumb("HOME LAYOUT"), "name: show/hide   square: color")
         cw, rh, gap = (fs.W - 34) // 2, 62, 7
         for i, t in enumerate(order):
             x = 12 + (i // 5) * (cw + 10)
@@ -918,10 +1001,8 @@ class App2(fs.App):
                 img = fs.fixed_font(13).render("AUTO", True, fs.MID)
                 self.s.blit(img, img.get_rect(center=r.center))
             self.buttons.append((r, lambda t=t, c=col: self.open_wheel("tile:" + t, c or fs.FG, "layout")))
-        y = fs.H - 74
-        self.button((12, y, 200, 62), "< HOME", self.go_home)
-        self.button((224, y, 250, 62), "RESET LAYOUT", self.layout_reset)
-        self.button((588, y, 200, 62), "SETTINGS", self.open_settings)
+        self.back_button()
+        self.button((fs.W - 262, fs.H - 74, 250, 62), "RESET LAYOUT", self.layout_reset)
 
     def spin_done(self):
         if self.spin.get("file"):
@@ -1002,7 +1083,7 @@ class App2(fs.App):
 
     def open_wifi(self):
         back_from_net = self.mode in ("wifinet", "wifipw")
-        self.mode = "wifi"
+        self.enter("wifi")
         self.keyboard = False
         if not back_from_net or getattr(self, "wifi", None) is None:
             self.wifi_page = 0
@@ -1085,7 +1166,7 @@ class App2(fs.App):
             self.wifi_refresh()   # quiet refresh, no new scan
         act = self.wifi_active()
         right = "off" if w and not w["radio"] and not w.get("error") else (act["ssid"][:22] if act else "not connected")
-        self.header("WI-FI", right)
+        self.header(self.crumb("WI-FI"), right)
         nets = self.wifi_nets()
         pages = max(1, (len(nets) + self.WIFI_PER - 1) // self.WIFI_PER)
         self.wifi_page = min(getattr(self, "wifi_page", 0), pages - 1)
@@ -1137,7 +1218,7 @@ class App2(fs.App):
         y, bw = fs.H - 70, (fs.W - 24 - 5 * 8) // 6
         on = bool(w and w["radio"])
         nm_ok = bool(w and not w.get("error"))
-        row = [("< HOME", self.go_home, None, False),
+        row = [(self.back_label(), self.go_back, None, False),
                ("WI-FI\n" + ("ON" if on else "OFF"), self.wifi_toggle, None, on),
                ("HIDDEN", lambda: self.open_wform(None, hidden=True), None, False),
                ("SCAN", self.wifi_scan, None, False),
@@ -1329,7 +1410,7 @@ class App2(fs.App):
     def open_theme(self):
         self.tdrag = None
         self.theme_scroll_to_current()
-        super().open_theme()
+        self.enter("theme")
 
     def theme_page(self, d):
         step = self.THEME_TW + self.THEME_GAP
@@ -1381,7 +1462,7 @@ class App2(fs.App):
         st = self.state
         cur, dark = st.get("theme", "wasteland"), st.get("dark", True)
         more = self.theme_max() > 0
-        self.header("THEME", ("dark mode" if dark else "light mode") + ("  |  swipe for more" if more else ""))
+        self.header(self.crumb("THEME"), ("dark mode" if dark else "light mode") + ("  |  swipe for more" if more else ""))
         area, tw, th, gap = self.THEME_AREA, self.THEME_TW, self.THEME_TH, self.THEME_GAP
         off = getattr(self, "theme_off", 0)
         self.s.set_clip(area)
@@ -1462,10 +1543,7 @@ class App2(fs.App):
             self.button((274, y, 250, 62), "RESET COLORS", self.reset_colors, size=20)
             self.button((536, y, 252, 62), "LINES: " + st.get("scan", "AUTO"), self.cycle_scan, size=20)
             self.text("Tap a color to change it.", (fs.W // 2, 384), 15, fs.DIM, center=True)
-        self.button((12, fs.H - 74, 200, 62), "< HOME", self.go_home)
-        self.button((224, fs.H - 74, 200, 62), "SYSTEM", self.open_system)
-        self.button((436, fs.H - 74, 200, 62), "SETTINGS", self.open_settings)
-        self.button((648, fs.H - 74, 140, 62), "LAYOUT", self.open_layout)
+        self.back_button()
 
     def is_custom(self, key):
         return any(t[0] == key for t in custom_themes(self.state))
@@ -1709,6 +1787,9 @@ class App2(fs.App):
         self.s.fill(fs.BG)
         getattr(self, "draw_" + self.mode)()
         self.spin_flash()
+        tap = getattr(self, "tap", None)
+        if tap and tap[2] == self.mode and time.time() - tap[1] < 0.25:   # the button you touched lights up
+            pygame.draw.rect(self.s, fs.WARN, tap[0].inflate(6, 6), 4, border_radius=10)
         msg, until, col = self.toast
         if msg and time.time() < until:
             col = col or fs.FG
@@ -1805,6 +1886,8 @@ class App2(fs.App):
         if self.mode == "theme" and self.THEME_AREA.collidepoint(pos):
             self.tdrag = {"start": pos, "off": getattr(self, "theme_off", 0), "moved": False}
             return
+        hit = next((r for r, _ in reversed(self.buttons) if r.collidepoint(pos)), None)
+        self.tap = (hit, time.time(), self.mode) if hit else None
         if self.mode in ("edit", "tname", "wifipw") and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
@@ -1929,6 +2012,9 @@ class App2(fs.App):
             return
         if e.key == pygame.K_ESCAPE and self.mode == "wifinet":
             self.open_wifi()
+            return
+        if e.key == pygame.K_ESCAPE and self.mode in self.SUBS:
+            self.go_back()
             return
         super().handle_key(e)
 
