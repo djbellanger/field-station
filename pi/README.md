@@ -13,10 +13,11 @@ Notes are plain Markdown files in `~/FieldNotes`. The [Android app](../README.md
 - **Spin:** one small task picked for you, with a 10 minute timer
 - **Today:** what you should be doing now and what's next, from your own schedule file
 - **Status:** up/down lights for things on your network
-- **Wi-Fi:** see nearby networks, join one with a password, add a hidden network, switch between saved ones, forget one, or turn Wi-Fi off. Open it from SETTINGS or the Wi-Fi line on SYSTEM
+- **Wi-Fi:** see nearby networks, join one with a password, add a hidden network, switch between saved ones, forget one, or turn Wi-Fi off. Open it from SYSTEM > WI-FI
 - **Note log** with delete (deleted notes go to `FieldNotes/.trash`, so they can be recovered)
 - **Phone-style keyboard:** hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps
 - **10 themes**, dark or light. Tap any theme color to change it with a color wheel, saved per theme. Optional CRT scanlines (AUTO, OFF, SOFT, MEDIUM, STRONG)
+- **SYSTEM** is the hub for everything that isn't notes: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO and UPDATE, each showing its current value, plus EXIT, REBOOT and POWER OFF. Every screen under it has one way back, bottom left, and the title shows where you are (`SYSTEM > WI-FI`)
 - **One-tap UPDATE** pulls the newest version from GitHub and restarts
 
 ## Parts

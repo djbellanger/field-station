@@ -58,10 +58,13 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - New **JASPER** theme on the Pi, same colors as on the phone, so picking JASPER on either device shows it on both (#32)
 - **NEW THEME**: the first card on THEME makes your own theme. Type a name and tap SAVE; it starts black and white and shows up in the list. Tap any color to change it, in dark and light mode; changes save on their own. Your themes get RENAME and DELETE buttons (DELETE asks twice). Saved in `.state.json` as `custom_themes`, so they sync to the phone (#31)
 - Theme cards show the colors you changed, not just the theme's starting colors (#31)
-- **WI-FI** screen (SETTINGS > WI-FI, or WI-FI > on SYSTEM): nearby networks with signal bars, the one you're on, saved ones (even out of range) and open ones. Tap a new network to type its password (SHOW to check it) and join; tap a saved one to CONNECT, set a NEW PASSWORD, or FORGET it (asks twice). HIDDEN joins a network that doesn't broadcast its name. SCAN looks again, WI-FI ON/OFF turns the radio off to save battery (asks twice, since sync stops). A wrong password doesn't leave a broken saved network behind. Uses NetworkManager (`nmcli`), standard on Raspberry Pi OS Bookworm
+- **WI-FI** screen (SYSTEM > WI-FI): nearby networks with signal bars, the one you're on, saved ones (even out of range) and open ones. Tap a new network to type its password (SHOW to check it) and join; tap a saved one to CONNECT, set a NEW PASSWORD, or FORGET it (asks twice). HIDDEN joins a network that doesn't broadcast its name. SCAN looks again, WI-FI ON/OFF turns the radio off to save battery (asks twice, since sync stops). A wrong password doesn't leave a broken saved network behind. Uses NetworkManager (`nmcli`), standard on Raspberry Pi OS Bookworm
 
 ### Changed
-- SYSTEM's second button is now SETTINGS (THEME is still on the home screen and in SETTINGS) (#4)
+- **Simpler menus.** SYSTEM is now one hub with six big tiles: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO (the old SYSTEM list) and UPDATE. Each tile shows its current value (your network, your theme, text size and timer...). EXIT APP, REBOOT and POWER OFF sit along the bottom. The screens under SYSTEM no longer link to each other: each has one way back, bottom left, labeled with where it goes (`< SYSTEM`, or `< HOME` for THEME opened from the home screen), and the title shows where you are (`SYSTEM > THEME`). ESC goes back one level
+- The button you tap lights up for a moment, so you can see the tap landed
+- SYSTEM reads device info in the background, so opening it never waits on the mic or network checks
+- HOME LAYOUT moved from SETTINGS to the SYSTEM hub
 
 ### Removed
 - Dead camera code (the camera was cut on Dec 9). Notes with photos from the phone still show their photo lines. The app no longer looks for picamera2 (#5)

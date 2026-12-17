@@ -123,7 +123,9 @@ def main():
         ("spin_running", spin_running),
         ("today", app.open_today),
         ("status", status_ready),
-        ("system", app.open_system),
+        ("system", lambda: (app.refresh_sys(), app.open_system())),
+        ("info", lambda: (app.open_system(), app.open_info())),
+        ("system_back_from_wifi", lambda: (app.open_system(), app.open_wifi(), settle(), app.go_back())),
         ("wifi", wifi),
         ("wifi_page2", lambda: app.wifi_turn(1, 2)),
         ("wifi_connected", lambda: (wifi(), app.wifi_tap(WIFI["nets"][0]))),
@@ -140,9 +142,9 @@ def main():
         ("medic_light_problem", lambda: (app.set_theme("medic", False), app.open_note("problem"))),
         ("night_loops", lambda: (app.set_theme("night", True), app.open_loops())),
         ("reset_home", lambda: (app.set_theme("wasteland", True, None), app.go_home())),
-        ("settings", app.open_settings),
-        ("layout", app.open_layout),
-        ("layout_custom", lambda: (custom_layout(), app.open_layout())),
+        ("settings", lambda: (app.open_system(), app.open_settings())),
+        ("layout", lambda: (app.open_system(), app.open_layout())),
+        ("layout_custom", lambda: (custom_layout(), app.open_system(), app.open_layout())),
         ("home_custom", app.go_home),
         ("wheel_tile", lambda: app.open_wheel("tile:spin", (255, 120, 200), "layout")),
         ("home_three", lambda: (run.save_layout(app.state, run.TILE_IDS, {"problem", "voice", "pad", "loops",
@@ -165,12 +167,12 @@ def main():
 
     steps += [
         ("jasper_home", lambda: (add_jasper(), app.go_home())),
-        ("jasper_settings", app.open_settings),
+        ("jasper_settings", lambda: (app.open_system(), app.open_settings())),
         ("jasper_system", app.open_system),
     ]
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
-           "spin_running", "today", "status", "system", "wifi", "wifi_connected", "wifi_password", "theme",
+           "spin_running", "today", "status", "system", "info", "wifi", "wifi_connected", "wifi_password", "theme",
            "settings", "layout"]
     by_name = dict(steps)
     steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
