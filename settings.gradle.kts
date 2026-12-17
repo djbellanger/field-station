@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "FieldStation"
-include(":app")
+include(":app", ":wear")
