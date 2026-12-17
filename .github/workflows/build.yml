@@ -2,7 +2,10 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    # main publishes releases. Watch branches only build: APKs come as run artifacts, never a release,
+    # so no phone is offered a branch build as an update (#38). Same workflow on purpose: versionCode is
+    # this workflow's run number, so a branch build still installs over the phone app you have.
+    branches: [main, "feature/watch-*"]
     paths-ignore:
       - "pi/**"
       - "**.md"
@@ -47,14 +50,28 @@ jobs:
       - name: Build
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk FieldStation.apk
+      - name: Tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Name the APKs
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk FieldStation.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk FieldStation-watch.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: FieldStation-apk
           path: FieldStation.apk
+
+      # The watch APK is never attached to an android-v* release: the phone's updater takes the first .apk
+      # it finds there, so phones could install the watch app as their update.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FieldStation-watch-apk
+          path: FieldStation-watch.apk
+
       - name: Publish (full release when the changelog has this version, otherwise a test pre-release)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

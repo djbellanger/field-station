@@ -38,3 +38,9 @@ android {
     }
 }
 
+dependencies {
+    // Wear OS Data Layer: notes from the watch (#38). The phone app's first library.
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
