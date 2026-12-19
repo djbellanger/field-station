@@ -143,6 +143,8 @@ def main():
         ("night_loops", lambda: (app.set_theme("night", True), app.open_loops())),
         ("reset_home", lambda: (app.set_theme("wasteland", True, None), app.go_home())),
         ("settings", lambda: (app.open_system(), app.open_settings())),
+        ("settings_sound_off", lambda: (app.set_sound("off", False), app.open_system(), app.open_settings())),
+        ("settings_sound_back", lambda: (app.set_sound("medium", True), app.open_settings())),
         ("layout", lambda: (app.open_system(), app.open_layout())),
         ("layout_custom", lambda: (custom_layout(), app.open_system(), app.open_layout())),
         ("home_custom", app.go_home),
@@ -179,6 +181,18 @@ def main():
     steps += [("large_" + n, by_name[n]) for n in big]
     steps.append(("small_home", lambda: (app.set_pref("text_size", "S"), app.go_home())))
     steps.append(("medium_home", lambda: (app.set_pref("text_size", "M"), app.go_home())))
+    def sounds():
+        # every sound builds and plays without error (SDL_AUDIODRIVER=dummy here: played to no one, like a Pi
+        # with no speaker), and a host with no sound output at all is quiet, not broken
+        for name in run.sound.NOTES:
+            assert len(run.sound.samples(name)) > 0, name
+            app.snd.play(name)
+        run.sound.Sound(backend="none").play("saved")
+        app.refresh_sys()
+        app.open_system()
+        app.open_info()
+
+    steps.append(("info_sound", sounds))
     os.makedirs(OUT, exist_ok=True)
     failed = []
     for name, act in steps:
