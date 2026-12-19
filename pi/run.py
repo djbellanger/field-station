@@ -2602,7 +2602,9 @@ class App2(fs.App):
             elif e.what == "wake":
                 self.snd.play("wake")
             elif e.what == "answer":
-                self.snd.play("answer" if e.data.get("ok", True) else "nothing")
+                speaker = getattr(self.jlisten, "speaker", None)
+                if not getattr(speaker, "speak", False):    # when JASPER speaks the answer, his voice is the cue
+                    self.snd.play("answer" if e.data.get("ok", True) else "nothing")
                 mins = (e.data.get("data") or {}).get("minutes")
                 if e.data.get("action") == "start_timer" and e.data.get("ok", True) and mins:
                     # "Hey Jasper, start timer 25 minutes": the Spin timer runs it, so it flashes and chimes
