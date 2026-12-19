@@ -65,6 +65,11 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Theme cards show the colors you changed, not just the theme's starting colors (#31)
 - **WI-FI** screen (SYSTEM > WI-FI): nearby networks with signal bars, the one you're on, saved ones (even out of range) and open ones. Tap a new network to type its password (SHOW to check it) and join; tap a saved one to CONNECT, set a NEW PASSWORD, or FORGET it (asks twice). HIDDEN joins a network that doesn't broadcast its name. SCAN looks again, WI-FI ON/OFF turns the radio off to save battery (asks twice, since sync stops). A wrong password doesn't leave a broken saved network behind. Uses NetworkManager (`nmcli`), standard on Raspberry Pi OS Bookworm
 
+### Fixed
+- BLUETOOTH ON failed with "org.bluez.Error.Failed" when the Pi's Bluetooth radio was switched off (rfkill). It now switches the radio back on and tries again on any failure, and says "Bluetooth didn't start. Tap REBOOT, then try again." if it still can't. What happened is kept in FieldNotes/settings/bluetooth-log.txt
+- The Pi dropping off Wi-Fi: Wi-Fi power saving, the usual cause on a Pi, is turned off for every saved network when the app starts and after joining one. Joins, how long they took, and errors are kept in FieldNotes/settings/wifi-log.txt
+- UPDATE failed with "Not possible to fast-forward" after the code's history changed on GitHub. When nothing on the Pi was edited by hand, it now takes GitHub's version
+
 ### Changed
 - Wi-Fi joins, switches and forgets chime when they finish, or sound the error tone when they fail
 - **Simpler menus.** SYSTEM is now one hub with eight big tiles in a 4 by 2 grid: WI-FI, BLUETOOTH, STATUS, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO (the old SYSTEM list) and UPDATE. Each tile shows its current value (your network, what's connected, how many checks are up, your theme, the sound level...). EXIT APP, REBOOT and POWER OFF sit along the bottom. The screens under SYSTEM no longer link to each other: each has one way back to SYSTEM, bottom left, and the title shows where you are (`SYSTEM > THEME`). ESC goes back one level
