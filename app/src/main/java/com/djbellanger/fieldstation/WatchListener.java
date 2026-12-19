@@ -71,6 +71,7 @@ public class WatchListener extends WearableListenerService {
         String text = note.getString("text", "");
         String noticed = note.getString("noticed", "");
         String tags = note.getString("tags", "");
+        String kind = note.getString("kind", "problem");
         boolean ok = false;
         String error = "";
         String file = "";
@@ -83,8 +84,8 @@ public class WatchListener extends WearableListenerService {
         } else if (Notes.tree(c) == null) {
             error = "nofolder";
         } else {
-            file = WatchNote.fileName(text, noticed, id);
-            byte[] data = WatchNote.body(text, noticed, tags).getBytes(StandardCharsets.UTF_8);
+            file = WatchNote.fileName(kind, text, noticed, id);
+            byte[] data = WatchNote.body(kind, text, noticed, tags).getBytes(StandardCharsets.UTF_8);
             ok = Notes.write(c, null, file, "application/octet-stream", data);
             if (ok) {
                 remember(c, id, file);

@@ -15,6 +15,9 @@ public class UpdatedReceiver extends BroadcastReceiver {
         c.getSharedPreferences("update", Context.MODE_PRIVATE).edit().remove("ready").apply();
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancel(UpdateService.NOTE_ID);
+        c.getSharedPreferences("update", Context.MODE_PRIVATE).edit().remove("deferred").apply();
+        Sync.rescheduleAll(c);   // alarms don't survive an update
+        Sync.resendAll(c);
         WatchInfo.publish(c);
         WatchInfo.update(c, "installed", "The watch is on " + WatchInfo.version(c) + ".");
     }

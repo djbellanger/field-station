@@ -53,7 +53,7 @@ jobs:
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Tests
-        run: gradle :app:testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest :wear:testDebugUnitTest --no-daemon
 
       - name: Name the APKs
         run: |

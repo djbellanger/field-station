@@ -58,4 +58,26 @@ public class WatchNoteTest {
         assertFalse(WatchNote.validNoticed("2026-12-16T18:48"));
         assertFalse(WatchNote.validNoticed(null));
     }
+
+    // ----- quick notes (Part B): the phone app's quick note format, from toMd() in index.html
+
+    @Test public void quickNoteMatchesThePhoneFormat() {
+        assertEquals("# Order more zip ties\nNoticed: 2026-12-19 09:05\n\nOrder more zip ties\n",
+                WatchNote.body("quick", " Order more zip ties ", "2026-12-19 09:05", ""));
+    }
+
+    @Test public void quickNoteIsNotAnOpenLoop() {
+        assertFalse(WatchNote.body("quick", "x", "2026-12-19 09:05", "").contains("Fix done:"));
+    }
+
+    @Test public void quickTitleIsFirstLineCutTo40() {
+        assertEquals("Quick note", WatchNote.quickTitle("   "));
+        assertEquals("a".repeat(40), WatchNote.quickTitle("a".repeat(50) + "\nsecond line"));
+        assertEquals("2026-12-19_0905_order-more-zip-ties-watch-7f3a.md",
+                WatchNote.fileName("quick", "Order more zip ties", "2026-12-19 09:05", "7f3a-1"));
+    }
+
+    @Test public void problemIsTheDefaultKind() {
+        assertEquals(WatchNote.body("x", "2026-12-19 09:05", ""), WatchNote.body("problem", "x", "2026-12-19 09:05", ""));
+    }
 }
