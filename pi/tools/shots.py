@@ -48,6 +48,16 @@ WIFI = {"error": None, "radio": True, "ip": "192.168.43.57", "nets": [
     {"ssid": "Cabin", "signal": None, "security": "", "saved": "Cabin", "active": False},
     {"ssid": "Neighbor", "signal": 12, "security": "WPA2", "saved": None, "active": False}]}
 
+BT = {"error": None, "power": True, "name": "fieldstation", "output": "JBL Go 2", "devs": [
+    {"mac": "00:42:79:AA:BB:CC", "name": "JBL Go 2", "kind": "SPEAKER", "paired": True, "connected": True,
+     "trusted": True, "audio": True},
+    {"mac": "DC:2C:26:11:22:33", "name": "Logitech K380 Multi-Device Keyboard", "kind": "KEYBOARD", "paired": True,
+     "connected": False, "trusted": True, "audio": False},
+    {"mac": "AC:80:0A:44:55:66", "name": "WH-1000XM4", "kind": "HEADPHONES", "paired": False, "connected": False,
+     "trusted": False, "audio": True},
+    {"mac": "5C:F3:70:77:88:99", "name": "Pixel 8", "kind": "PHONE", "paired": False, "connected": False,
+     "trusted": False, "audio": False}]}
+
 
 def setup():
     os.makedirs(fs.NOTES, exist_ok=True)
@@ -58,6 +68,8 @@ def setup():
         run.setting(name)                   # writes the default settings files
     run.probe = lambda host, port: (host != "10.9.9.9", 12)   # no network in CI
     run.wifi_state = lambda rescan=False: WIFI                # no nmcli in CI
+    run.bt.state = lambda scan=False: BT                      # no Bluetooth in CI
+    run.bt.summary = lambda: "JBL Go 2 connected"
 
 
 def main():
@@ -78,13 +90,30 @@ def main():
         app.spin["t0"] = time.time() - app.spin["secs"] - 0.1
 
     def custom_layout():
-        order = ["spin", "today", "loops", "quick", "problem", "voice", "pad", "log", "status", "system"]
-        run.save_layout(app.state, order, {"voice", "pad", "status"}, {"spin": (255, 120, 200), "today": (90, 170, 255)})
+        order = ["spin", "today", "loops", "quick", "problem", "voice", "pad", "log", "system"]
+        run.save_layout(app.state, order, {"voice", "pad"}, {"spin": (255, 120, 200), "today": (90, 170, 255)})
 
     def status_ready():
         app.open_status()
         app.stat = {n: run.probe(h, p) for n, h, p in run.status_checks()}
         app.stat_t = time.time()
+
+    def blue(state=None, dev=None, code=None):
+        run.bt.state = lambda scan=False: state or BT
+        app.bt, app.bt_busy, app.bt_code, app.bt_job = None, "", None, False
+        app.open_system()
+        app.open_bt()
+        for _ in range(100):
+            for e in pygame.event.get():
+                if e.type == pygame.USEREVENT and getattr(e, "kind", "") == "bt":
+                    app.handle_user(e)
+            if not getattr(app, "bt_quiet", False):
+                break
+            time.sleep(0.02)
+        if dev is not None:
+            app.bt_tap(BT["devs"][dev])
+        if code:
+            app.bt_busy, app.bt_code = "Pairing with Logitech K380...", code
 
     def settle():
         """Let a Wi-Fi job finish and hand its result to the app, as the main loop would."""
@@ -136,6 +165,13 @@ def main():
         ("wifi_off", lambda: wifi(dict(WIFI, radio=False, nets=[], ip=""))),
         ("wifi_empty", lambda: wifi(dict(WIFI, nets=[], ip=""))),
         ("wifi_no_nm", lambda: wifi({"error": "nonm", "radio": False, "nets": [], "ip": ""})),
+        ("bt", blue),
+        ("bt_speaker", lambda: blue(dev=0)),
+        ("bt_keyboard", lambda: blue(dev=1)),
+        ("bt_code", lambda: blue(code="482913")),
+        ("bt_off", lambda: blue(dict(BT, power=False, devs=[]))),
+        ("bt_empty", lambda: blue(dict(BT, devs=[]))),
+        ("bt_none", lambda: blue({"error": "noctl", "power": False, "devs": [], "name": ""})),
         ("theme", app.open_theme),
         ("wheel", lambda: app.open_wheel(2, fs.FG, "theme")),
         ("cyber_home", lambda: (app.set_theme("cyber"), app.go_home())),
@@ -150,7 +186,7 @@ def main():
         ("home_custom", app.go_home),
         ("wheel_tile", lambda: app.open_wheel("tile:spin", (255, 120, 200), "layout")),
         ("home_three", lambda: (run.save_layout(app.state, run.TILE_IDS, {"problem", "voice", "pad", "loops",
-                                                                         "today", "log", "status"}, {}),
+                                                                         "today", "log"}, {}),
                                 app.go_home())),
         ("home_reset", lambda: (app.state.pop("layout", None), app.go_home())),
         ("spin_ended_flash", spin_ended),
@@ -174,7 +210,7 @@ def main():
     ]
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
-           "spin_running", "today", "status", "system", "info", "wifi", "wifi_connected", "wifi_password", "theme",
+           "spin_running", "today", "status", "system", "info", "wifi", "bt", "bt_speaker", "wifi_connected", "wifi_password", "theme",
            "settings", "layout"]
     by_name = dict(steps)
     steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
