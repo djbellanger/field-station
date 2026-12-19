@@ -12,6 +12,7 @@ Runs the v1 app in field_station.py and adds five screens on top:
 plus a phone-style keyboard (hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps),
 DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
 and UPDATE, which pulls the newest code from GitHub and restarts.
+Sounds (sound.py) play on every Pi whether or not a speaker is plugged in.
 
 Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obsidian on the phone:
   microtasks.md   one "- task" per line, mixed into SPIN
@@ -24,11 +25,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
+import sound                 # noqa: E402
 
 fs.VERSION = "2.1.2"
 REPO = os.path.dirname(HERE)
 TEXT_SIZES = {"S": 0.88, "M": 1.0, "L": 1.15}
 SPIN_MINS = (5, 10, 15, 25)
+SOUND_LEVELS = [("off", "OFF"), ("low", "LOW"), ("medium", "MEDIUM"), ("high", "HIGH")]
 
 
 # ---------------------------------------------------------------- JASPER add-on (#37)
@@ -481,6 +484,9 @@ class App2(fs.App):
         _state_seen[0] = state_mtime()
         self._state_t = 0
         apply_prefs(self.state)
+        # sound on every Pi, speaker or not: with nothing plugged in it plays to no one and nothing breaks
+        self.snd = sound.Sound(self.state.get("sound", "medium"), self.state.get("tap_sound", True))
+        self.snd.play("start")
         self.jasper_mod = load_jasper()
         self.jasper = None
         if self.jasper_mod:
@@ -619,6 +625,7 @@ class App2(fs.App):
         if mark_done(fname):
             self.undo = (fname, before, time.time() + 5)
             self.say("Checked off.", None, 1.5)
+            self.snd.play("done")
         self.loops = open_loops()
         self.mode = back
 
@@ -636,6 +643,7 @@ class App2(fs.App):
         self.undo = None
         self.loops = open_loops()
         self.say("Reopened.", None, 1.5)
+        self.snd.play("undo")
 
     # detail panel
     def open_loop_detail(self, fname):
@@ -737,6 +745,8 @@ class App2(fs.App):
     def spin_start(self):
         self.spin["t0"] = time.time()
         self.spin["secs"] = spin_mins(self.state) * 60
+        self.spin["rung"] = 0
+        self.snd.play("go")
 
     def spin_flash(self):
         """For 10 seconds after a Spin timer ends, flash a thick border on whatever screen is showing."""
@@ -746,11 +756,15 @@ class App2(fs.App):
         over = time.time() - sp["t0"] - sp["secs"]
         if 0 <= over < 10 and int(over * 2) % 2 == 0:
             pygame.draw.rect(self.s, fs.WARN, (0, 0, fs.W, fs.H), 12)
+        if 0 <= over < 10 and sp.get("rung", 0) <= over // 5:     # the chime rings twice while it flashes
+            sp["rung"] = int(over // 5) + 1
+            self.snd.play("timer")
 
     def refresh_sys(self):
         super().refresh_sys()
         info = dict(self.sysinfo)   # build a new dict and swap it in: draw may be reading the old one
         info["JASPER"] = self.jasper_label()
+        info["Sound"] = self.sound_label()
         self.sysinfo = info
 
     def sys_tick(self):
@@ -841,8 +855,10 @@ class App2(fs.App):
     def draw_info(self):
         self.sys_tick()
         self.header(self.crumb("DEVICE INFO"))
-        for i, (k, v) in enumerate(self.sysinfo.items()):
-            y = 58 + i * 36
+        rows = list(self.sysinfo.items())
+        step = min(36, (fs.H - 130) // max(1, len(rows)))     # every row clears the back button
+        for i, (k, v) in enumerate(rows):
+            y = 56 + i * step
             self.text(k, (30, y), 22, fs.MID)
             self.text(v[:40], (230, y), 22)
         self.back_button()
@@ -864,6 +880,10 @@ class App2(fs.App):
                 from jasper.screen import Overlay
                 self.jscreen = Overlay((fs.W, fs.H))
                 self.jlisten = Listener(self.jasper, on_event=lambda k, d: fs.post("jasper", what=k, data=d))
+                sp = getattr(self.jlisten, "speaker", None)
+                if sp is not None:        # JASPER ignores the mic while he talks; a chime counts as talking
+                    talking = sp.busy
+                    sp.busy = lambda: talking() or self.snd.busy()
                 self.jlisten.start()
             elif self.jlisten:
                 self.jlisten.pause(not on)
@@ -925,30 +945,56 @@ class App2(fs.App):
         apply_prefs(self.state)
         self.dirty = True
 
+    def set_sound(self, level=None, taps=None):
+        if level:
+            self.set_pref("sound", level)
+        if taps is not None:
+            self.set_pref("tap_sound", taps)
+        self.snd.set(level, taps)
+        if level:
+            self.snd.play("saved", level)      # hear the new level right away
+        self.sys_t = 0                         # DEVICE INFO picks up the change
+
+    def sound_label(self):
+        """For DEVICE INFO. Runs off the main thread."""
+        if self.snd.backend == "none":
+            return "no sound output"
+        out = self.state.get("sound", "medium") + (" (aplay)" if self.snd.backend == "aplay" else "")
+        card = re.search(r"card \d+: .*?\[(.*?)\]", fs.run(["aplay", "-l"]))
+        return out + (", " + card.group(1) if card else "")
+
     def draw_settings(self):
         st = self.state
         self.header(self.crumb("SETTINGS"))
-        self.text("TEXT SIZE", (16, 60), 20, fs.MID)
+        self.text("TEXT SIZE", (16, 54), 20, fs.MID)
         cur = st.get("text_size") if st.get("text_size") in TEXT_SIZES else "M"
         bw = (fs.W - 24 - 2 * 10) // 3
         for i, (k, name) in enumerate([("S", "SMALL"), ("M", "MEDIUM"), ("L", "LARGE")]):
-            self.button((12 + i * (bw + 10), 88, bw, 66), name, lambda k=k: self.set_pref("text_size", k),
+            self.button((12 + i * (bw + 10), 78, bw, 54), name, lambda k=k: self.set_pref("text_size", k),
                         active=k == cur, size=24)
-        self.text("SPIN TIMER", (16, 172), 20, fs.MID)
+        self.text("SPIN TIMER  (flashes and chimes when it ends)", (16, 146), 20, fs.MID)
         cur = spin_mins(st)
         bw = (fs.W - 24 - 3 * 10) // 4
         for i, m in enumerate(SPIN_MINS):
-            self.button((12 + i * (bw + 10), 200, bw, 66), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
+            self.button((12 + i * (bw + 10), 170, bw, 54), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
                         active=m == cur, size=24)
-        self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
-        self.text("JASPER", (16, 336), 20, fs.MID)
+        self.text("SOUND", (16, 238), 20, fs.MID)
+        cur = st.get("sound") if st.get("sound") in sound.LEVELS else "medium"
+        taps = st.get("tap_sound", True)
+        bw = (fs.W - 24 - 4 * 10) // 5
+        for i, (k, name) in enumerate(SOUND_LEVELS):
+            self.button((12 + i * (bw + 10), 262, bw, 54), name, lambda k=k: self.set_sound(level=k),
+                        active=k == cur, size=22)
+        self.button((12 + 4 * (bw + 10), 262, bw, 54), "TAPS: " + ("ON" if taps else "OFF"),
+                    lambda: self.set_sound(taps=not taps), active=taps and cur != "off", size=20)
+        self.text("JASPER", (16, 348), 20, fs.MID)
         if self.jasper:
             on = self.state.get("hey_jasper", True)
-            self.button((160, 322, 400, 56), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
+            self.button((160, 332, 400, 54), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
                         size=22, active=on)
         else:
             label = "GET JASPER (add-on)" if not os.path.isdir(JASPER_DIR) else "JASPER DIDN'T LOAD"
-            self.button((160, 322, 400, 56), label, self.jasper_install, size=22)
+            self.button((160, 332, 400, 54), label, self.jasper_install, size=22)
         self.back_button()
 
     # ----- HOME LAYOUT
@@ -1008,6 +1054,7 @@ class App2(fs.App):
         if self.spin.get("file"):
             mark_done(self.spin["file"])
         self.say("Done. That counts.", None, 2)
+        self.snd.play("done")
         self.respin()
 
     # ----- TODAY
@@ -1888,10 +1935,13 @@ class App2(fs.App):
             return
         hit = next((r for r, _ in reversed(self.buttons) if r.collidepoint(pos)), None)
         self.tap = (hit, time.time(), self.mode) if hit else None
+        if hit:
+            self.snd.play("tap")
         if self.mode in ("edit", "tname", "wifipw") and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
                     self.held = ((time.time(), kind, val), alt, time.time())
+                    self.snd.play("tap")
                     if kind == "del":
                         self.key_press("BACK")
                     self.dirty = True
@@ -1961,8 +2011,10 @@ class App2(fs.App):
                 dst = os.path.join(trash, f"{int(time.time())}_{self.view_name}")
             os.replace(src, dst)
             self.say("Deleted. Kept a copy in .trash", None, 3)
+            self.snd.play("delete")
         except Exception:
             self.say("Couldn't delete that note", fs.RED, 4)
+            self.snd.play("error")
         self.open_log()
 
     # ----- UPDATE
@@ -2026,6 +2078,12 @@ class App2(fs.App):
         if e.kind == "jasper":
             if e.what == "status":
                 self.jstatus = e.data.get("text", "")
+            elif e.what == "wake":
+                self.snd.play("wake")
+            elif e.what == "answer":
+                self.snd.play("answer" if e.data.get("ok", True) else "nothing")
+            elif e.what == "nothing":
+                self.snd.play("nothing")
             if self.jscreen:
                 self.jscreen.event(e.what, e.data)
             self.dirty = True
@@ -2033,6 +2091,8 @@ class App2(fs.App):
         if e.kind == "update":
             self.updating = False
             self.say(e.msg, fs.WARN if not e.restart else None, 3)
+            if not e.restart:             # a restart plays the start chime instead
+                self.snd.play("answer" if e.msg.startswith("Already") else "error")
             if e.restart:
                 if self.jlisten:
                     self.jlisten.pause(True)
@@ -2041,11 +2101,26 @@ class App2(fs.App):
                 pygame.quit()
                 os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
             return
+        if e.kind == "voice" and e.error:
+            self.snd.play("error")
         super().handle_user(e)
+
+    # ----- sounds for the v1 app's actions
+    def save_note(self):
+        ok = self.has_content()
+        super().save_note()
+        self.snd.play("saved" if ok else "warn")
+
+    def ask_confirm(self, key, msg):
+        sure = super().ask_confirm(key, msg)
+        if not sure:
+            self.snd.play("warn")
+        return sure
 
 
 def main():
     fs.App = App2
+    pygame.mixer.pre_init(22050, -16, 1, 512)    # small, quick sounds; set before pygame.init() opens the mixer
     fs.main()
 
 
