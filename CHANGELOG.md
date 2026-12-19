@@ -44,6 +44,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 
 ### Added
 - **Sound** on every Pi, speaker or not: a chime when the app starts, a soft click on taps and keys, and sounds for a saved note, a check-off, UNDO, delete, a "tap again" confirm, errors and update results. The Spin timer chimes twice while the screen flashes. With JASPER: a rising tone when he hears "Hey Jasper", a blip with his answer, and JASPER ignores the mic while a chime plays. Nothing checks for a speaker first: with nothing plugged into the headphone jack, HDMI or USB, the sounds play to no one and nothing breaks
+- "Hey Jasper, start timer 25 minutes" starts a real timer on the Pi (it used to say "Timer set" and do nothing). It runs as the Spin timer, so SPIN shows it counting down and it flashes and chimes when it ends
 - SETTINGS > SOUND: OFF, LOW, MEDIUM (default) or HIGH, plus TAPS ON/OFF for the click. Tapping a level plays a chime at that level. DEVICE INFO shows the sound setting and the Pi's sound output. `python3 ~/field-station/pi/sound.py` plays every sound, for testing
 - SETTINGS screen (from SYSTEM or THEME). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
 - Spin timer length: 5, 10, 15 or 25 minutes, set in SETTINGS (#4)
