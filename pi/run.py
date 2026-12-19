@@ -78,6 +78,70 @@ def git_pull(path):
     return ok, old != new, f"{path}: exit {r.returncode}, {old[:7]} -> {new[:7]}\n{r.stdout}{r.stderr}{extra}"
 
 
+def git_branch(path=None):
+    """The branch the Pi runs: "main" normally, a test version's branch otherwise."""
+    return fs.run(["git", "-C", path or REPO, "rev-parse", "--abbrev-ref", "HEAD"]) or "main"
+
+
+def version_name(branch):
+    """feature/jasper-hub -> "jasper hub"."""
+    return branch.split("/", 1)[-1].replace("-", " ").replace("_", " ")
+
+
+def test_versions():
+    """Test versions on GitHub: branches that change the Pi app and aren't in the normal version yet.
+    Slow (it fetches): call it off the main thread. {"error", "current", "list": [{branch, name, date, what}]}"""
+    def git(*args, timeout=60):
+        try:
+            r = subprocess.run(["git", "-C", REPO] + list(args), capture_output=True, text=True, timeout=timeout)
+            return r.returncode, r.stdout.strip(), r.stderr.strip()
+        except Exception as e:
+            return 1, "", str(e)
+    code, _, err = git("fetch", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    if code:
+        offline = "resolve host" in err or "unable to access" in err
+        return {"error": "No internet. Check Wi-Fi." if offline else "Couldn't reach GitHub.",
+                "current": git_branch(), "list": []}
+    _, out, _ = git("for-each-ref", "--sort=-committerdate", "refs/remotes/origin/",
+                    "--format=%(refname:lstrip=3)|%(committerdate:short)|%(subject)")
+    found = []
+    for ln in out.splitlines():
+        branch, date, what = (ln.split("|", 2) + ["", ""])[:3]
+        if branch in ("main", "HEAD") or not branch:
+            continue
+        _, ahead, _ = git("rev-list", "--count", f"origin/main..origin/{branch}")
+        if not ahead.isdigit() or int(ahead) == 0:
+            continue                      # already in the normal version
+        if git("diff", "--quiet", f"origin/main...origin/{branch}", "--", "pi")[0] == 0:
+            continue                      # doesn't change the Pi app (a phone or watch test)
+        found.append({"branch": branch, "name": version_name(branch), "date": date,
+                      "what": re.sub(r"\s*Refs #\d+\.?$", "", what)})
+    return {"error": None, "current": git_branch(), "list": found[:8]}
+
+
+def switch_version(branch):
+    """Run another version of the app: a test version's branch, or "main". (ok, message)."""
+    # a test version may have started JASPER as its own service; the next version starts it again if it wants it
+    if os.path.exists(os.path.expanduser("~/.config/systemd/user/jasper.service")) and os.path.isdir(JASPER_DIR):
+        try:
+            subprocess.run([sys.executable, "-m", "jasper", "service", "remove"], cwd=JASPER_DIR,
+                           capture_output=True, timeout=30)
+        except Exception:
+            pass
+    try:
+        subprocess.run(["git", "-C", REPO, "fetch", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}"],
+                       capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["git", "-C", REPO, "checkout", "-f", "-B", branch, f"origin/{branch}"],
+                           capture_output=True, text=True, timeout=60)
+    except Exception as e:
+        return False, f"Couldn't switch: {e.__class__.__name__}"
+    if r.returncode:
+        last = [ln for ln in r.stderr.splitlines() if ln.strip()]
+        return False, ("Couldn't switch: " + (last[-1] if last else "git error"))[:46]
+    name = "the normal version" if branch == "main" else "test version: " + version_name(branch)
+    return True, f"Switched to {name}. Restarting..."
+
+
 def apply_prefs(state):
     """Settings that aren't colors: text size scales every font."""
     fs.TEXT_SCALE = TEXT_SIZES.get(state.get("text_size"), 1.0)
@@ -551,6 +615,8 @@ class App2(fs.App):
         self.snd.play("start")
         if shutil.which("nmcli"):
             threading.Thread(target=self.wifi_startup, daemon=True).start()
+        self.upd_branch = git_branch()
+        self.versions = None
         self.jasper_mod = load_jasper()
         self.jasper = None
         if self.jasper_mod:
@@ -844,7 +910,7 @@ class App2(fs.App):
             threading.Thread(target=work, daemon=True).start()
 
     # ----- navigation: SYSTEM is the hub; every screen under it has one way back, bottom left
-    SUBS = ("settings", "theme", "layout", "wifi", "bt", "status", "info")
+    SUBS = ("settings", "theme", "layout", "wifi", "bt", "status", "info", "update")
 
     def enter(self, mode):
         """Open a screen under SYSTEM. Every one of them is reached from SYSTEM, so BACK goes there."""
@@ -895,7 +961,8 @@ class App2(fs.App):
                  ("SETTINGS", f"sound {st.get('sound', 'medium')}", self.open_settings, None),
                  ("HOME LAYOUT", f"{len(order) - len(hidden)} of {len(order)} shown", self.open_layout, None),
                  ("DEVICE INFO", "IP " + info.get("IP", "...") if info else "IP ...", self.open_info, None),
-                 ("UPDATE", "newest version", self.update_app, None)]
+                 ("UPDATE", "newest version" if self.upd_branch == "main" else "test: " +
+                  version_name(self.upd_branch), self.open_update, None if self.upd_branch == "main" else fs.WARN)]
         cols, gap = 4, 10
         tw, th = (fs.W - 24 - (cols - 1) * gap) // cols, 158
         for i, (name, sub, cb, col) in enumerate(tiles):
@@ -2313,6 +2380,85 @@ class App2(fs.App):
             self.snd.play("error")
         self.open_log()
 
+    # ----- UPDATE screen: update now, or try a test version (a branch on GitHub) without typing anything
+    VERSIONS_PER = 4
+
+    def open_update(self):
+        self.enter("update")
+        self.upd_page = 0
+        if self.versions is None:
+            self.versions_refresh()
+
+    def versions_refresh(self):
+        if getattr(self, "versions_busy", False):
+            return
+        self.versions_busy = True
+        self.dirty = True
+
+        def work():
+            try:
+                v = test_versions()
+            except Exception as ex:
+                v = {"error": f"Couldn't look: {ex.__class__.__name__}", "current": git_branch(), "list": []}
+            fs.post("versions", state=v)
+        threading.Thread(target=work, daemon=True).start()
+
+    def version_pick(self, branch):
+        if self.updating or branch == self.upd_branch:
+            return
+        label = "the normal version" if branch == "main" else version_name(branch)
+        if not self.ask_confirm("ver:" + branch, f"Tap again to switch to {label}"):
+            return
+        self.updating = True
+        self.say("Switching...", fs.WARN, 60)
+
+        def work():
+            ok, msg = switch_version(branch)
+            fs.post("update", msg=msg, restart=ok)
+        threading.Thread(target=work, daemon=True).start()
+
+    def draw_update(self):
+        test = self.upd_branch != "main"
+        self.header(self.crumb("UPDATE"), "test version" if test else "normal version")
+        cx = fs.W // 2
+        now = ("Running test version: " + version_name(self.upd_branch)) if test else "Running the normal version."
+        self.text(now, (24, 62), 20, fs.WARN if test else fs.MID)
+        self.button((12, 94, fs.W - 24, 58), "UPDATE NOW", self.update_app, size=24)
+        self.text("TEST VERSIONS", (24, 166), 18, fs.MID)
+        v = self.versions
+        rows = ([{"branch": "main", "name": "normal version", "date": "", "what": "Go back to the normal version"}]
+                if test else []) + ([x for x in v["list"] if x["branch"] != self.upd_branch] if v else [])
+        pages = max(1, (len(rows) + self.VERSIONS_PER - 1) // self.VERSIONS_PER)
+        self.upd_page = min(getattr(self, "upd_page", 0), pages - 1)
+        if getattr(self, "versions_busy", False) and not rows:
+            self.text("Looking on GitHub...", (cx, 250), 22, fs.MID, center=True)
+        elif v and v.get("error") and not rows:
+            self.text(v["error"], (cx, 250), 22, fs.WARN, center=True)
+        elif v is not None and not rows:
+            self.text("No test versions right now.", (cx, 240), 22, fs.MID, center=True)
+            self.text("When there's one to try, it shows here.", (cx, 274), 17, fs.DIM, center=True)
+        rh, gap = 50, 6
+        for i, x in enumerate(rows[self.upd_page * self.VERSIONS_PER:(self.upd_page + 1) * self.VERSIONS_PER]):
+            y = 192 + i * (rh + gap)
+            r = pygame.Rect(12, y, fs.W - 24, rh)
+            pygame.draw.rect(self.s, fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.OUTLINE or fs.DIM, r, 2, border_radius=8)
+            name = x["name"].upper()
+            self.text(name, (r.x + 16, y + 6), 20, fs.FG)
+            what, f = (x["date"] + "  " if x["date"] else "") + x["what"], fs.font(15)
+            while f.size(what)[0] > r.w - 32 and len(what) > 4:
+                what = what[:-4] + "..."
+            self.text(what, (r.x + 16, y + 29), 15, fs.MID)
+            self.buttons.append((r, lambda b=x["branch"]: self.version_pick(b)))
+        y = fs.H - 74
+        self.back_button()
+        self.button((222, y, 170, 62), "LOOK AGAIN", self.versions_refresh, size=20)
+        if pages > 1:
+            self.button((fs.W - 12 - 2 * 120 - 8, y, 120, 62), "PREV",
+                        lambda: setattr(self, "upd_page", max(0, self.upd_page - 1)), size=20)
+            self.button((fs.W - 12 - 120, y, 120, 62), "NEXT",
+                        lambda: setattr(self, "upd_page", min(pages - 1, self.upd_page + 1)), size=20)
+
     # ----- UPDATE
     def update_app(self):
         if self.updating:
@@ -2334,6 +2480,12 @@ class App2(fs.App):
                         f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}\n\n{log}")
                 except OSError:
                     pass
+                if not ok and ("no such ref was fetched" in log or "couldn't find remote ref" in log) \
+                        and git_branch() != "main":
+                    # the test version was finished (merged) and removed from GitHub: back to the normal version
+                    ok2, msg = switch_version("main")
+                    fs.post("update", msg=("Test version finished. " + msg) if ok2 else msg, restart=ok2)
+                    return
                 if not ok:
                     offline = "resolve host" in log or "unable to access" in log
                     err = [ln for ln in log.splitlines() if ln.strip()][-1][:38]
@@ -2376,6 +2528,12 @@ class App2(fs.App):
             return
         if e.kind == "bt":
             self.bt_done(e)
+            self.dirty = True
+            return
+        if e.kind == "versions":
+            self.versions_busy = False
+            self.versions = e.state
+            self.upd_branch = e.state.get("current") or self.upd_branch
             self.dirty = True
             return
         if e.kind == "btcode":
