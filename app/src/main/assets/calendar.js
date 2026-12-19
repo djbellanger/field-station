@@ -20,9 +20,10 @@
   card.innerHTML = `<h2 style="font-size:32px">Calendar widget</h2>
     <p class="hint" style="margin:6px 0">Pick which calendars show on the Calendar widget. Tap one to turn it on or off.</p>
     <div id="callist"></div>`;
+  // Sits right below the Notes folder card
   const setup = $("#v-setup");
-  const app = $("#appcard");
-  setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);
+  const folder = $("#foldername") && $("#foldername").closest(".card");
+  if (folder) folder.after(card); else setup.appendChild(card);
 
   function render() {
     const box = $("#callist");
