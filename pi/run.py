@@ -2082,6 +2082,11 @@ class App2(fs.App):
                 self.snd.play("wake")
             elif e.what == "answer":
                 self.snd.play("answer" if e.data.get("ok", True) else "nothing")
+                mins = (e.data.get("data") or {}).get("minutes")
+                if e.data.get("action") == "start_timer" and e.data.get("ok", True) and mins:
+                    # "Hey Jasper, start timer 25 minutes": the Spin timer runs it, so it flashes and chimes
+                    self.spin = {"text": f"JASPER timer: {mins} min", "file": None, "t0": time.time(),
+                                 "secs": int(mins) * 60, "rung": 0}
             elif e.what == "nothing":
                 self.snd.play("nothing")
             if self.jscreen:
