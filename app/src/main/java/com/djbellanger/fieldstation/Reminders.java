@@ -46,7 +46,7 @@ public class Reminders extends BroadcastReceiver {
                 PendingResult done = goAsync();
                 Context app = c.getApplicationContext();
                 new Thread(() -> {
-                    try { WatchListener.catchUp(app); } finally { done.finish(); }
+                    try { WatchListener.catchUp(app); WatchAutoJob.schedule(app); } finally { done.finish(); }
                 }).start();
             }
         }

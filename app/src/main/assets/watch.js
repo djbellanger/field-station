@@ -1,7 +1,8 @@
 /* The watch app (#38). MainActivity loads this after update.js.
    Adds a Watch card to the Setup tab: the watch's version, a check for watch-v* releases, and Send to watch.
    The phone downloads the watch APK and streams it to the watch; you tap Install on the watch.
-   Uses the same Test builds switch as the App card. */
+   Uses the same Test builds switch as the App card.
+   Auto-update (on by default): every 6 hours the phone checks and sends a newer watch build when the watch is near. */
 (() => {
   if (!window.FS || !FS.watchCheck || document.getElementById("watchcard")) return;
   const $ = s => document.querySelector(s);
@@ -17,7 +18,8 @@
     <div class="upbar" id="watchbar"><i></i></div>
     <button id="b-watch" class="save" style="width:100%">Check for watch update</button>
     <p class="hint" id="watchnotes" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
-    <p class="hint">The phone sends the update to the watch. Keep the watch near the phone, then tap Install on the watch.</p>`;
+    <div class="toggle" style="margin:12px 0 0"><button id="b-watchauto" style="flex:1"></button></div>
+    <p class="hint">Auto-update: the phone sends new watch builds by itself when the watch is near. The watch installs them, or asks for one tap.</p>`;
   const setup = $("#v-setup");
   const app = $("#appcard");
   setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);
@@ -32,7 +34,10 @@
     b.textContent = upd && upd.available ? "Send " + upd.version + " to watch" : "Check for watch update";
     if (msg !== undefined) $("#watchstatus").textContent = msg;
     $("#watchnotes").textContent = upd && upd.available && upd.notes ? upd.notes : "";
+    const a = $("#b-watchauto"), on = FS.watchAuto();
+    a.textContent = "Auto-update: " + (on ? "on" : "off"); a.classList.toggle("on", on);
   }
+  const sync = () => FS.setWatchAuto(FS.watchAuto(), testBuilds());
   const bar = p => { $("#watchbar").classList.toggle("show", p !== null); if (p !== null) $("#watchbar i").style.width = p + "%" };
 
   // While an update is on its way, ask the watch where it is every few seconds (Data Layer only, no internet)
@@ -75,6 +80,7 @@
   window.onWatchError = m => { busy = false; bar(null); render(m) };
 
   card.addEventListener("click", e => {
+    if (e.target.id === "b-watchauto") { FS.setWatchAuto(!FS.watchAuto(), testBuilds()); render(); return }
     if (e.target.id !== "b-watch" || busy) return;
     busy = true;
     if (upd && upd.available) {
@@ -87,6 +93,9 @@
 
   const resume = window.nativeResume;
   window.nativeResume = () => { if (resume) resume(); FS.watchState() };
+  // the Test builds switch lives on the App card: pass it on after update.js has saved it
+  document.addEventListener("click", e => { if (e.target.id === "b-testbuilds") setTimeout(sync, 0) });
   render();
+  sync();
   FS.watchState();
 })();

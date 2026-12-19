@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
         super.onResume();
         rescheduleReminders();
         new Thread(() -> WatchListener.catchUp(getApplicationContext())).start();   // watch notes the listener missed (#38)
+        WatchAutoJob.schedule(this);
         if (pageReady) js("window.nativeResume && nativeResume()");
         if (pendingInstall) {
             if (getPackageManager().canRequestPackageInstalls()) installUpdate();
@@ -461,6 +462,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void watchState() {
             new Thread(() -> js("window.onWatchState && onWatchState(" + WatchUpdate.state(MainActivity.this) + ")")).start();
+        }
+
+        @JavascriptInterface public boolean watchAuto() { return WatchAutoJob.on(MainActivity.this); }
+
+        @JavascriptInterface public void setWatchAuto(boolean on, boolean includeTest) {
+            WatchAutoJob.set(MainActivity.this, on, includeTest);
         }
 
         @JavascriptInterface public void watchCheck(boolean includeTest) {

@@ -24,7 +24,7 @@ import java.util.Arrays;
 /**
  * Receives a watch update from the phone (#38, Stage 1 part A). The phone opens a channel at /apk/<sha256>
  * and streams the APK. Once it is all here, this checks it (hash, package, signing key, newer build), keeps it as
- * ready.apk, and puts up a notification: tap it, then Install.
+ * ready.apk and installs it straight away. If Android wants a tap, or installs aren't allowed yet, a notification asks.
  */
 public class UpdateService extends WearableListenerService {
     static final int NOTE_ID = 1;
@@ -71,8 +71,12 @@ public class UpdateService extends WearableListenerService {
         PackageInfo p = getPackageManager().getPackageArchiveInfo(ready.getPath(), 0);
         String v = p == null ? "" : p.versionName + " (build " + p.getLongVersionCode() + ")";
         getSharedPreferences("update", MODE_PRIVATE).edit().putString("ready", v).apply();
-        WatchInfo.update(this, "ready", "Update " + v + " is on the watch. Tap the notification on the watch, then Install.");
-        notifyReady(this, v);
+        WatchInfo.update(this, "ready", "Update " + v + " is on the watch.");
+        if (getPackageManager().canRequestPackageInstalls()) {
+            Installer.commit(this, ready);   // auto-update: installs now, or asks for one tap (InstallReceiver)
+        } else {
+            notifyReady(this, v);   // installs from Field Station not allowed yet: the app walks you through it
+        }
     }
 
     /** Null if the file is a good update for this app, else what is wrong, in words for the phone's screen. */
