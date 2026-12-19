@@ -183,6 +183,8 @@ def main():
         ("bt_code", lambda: blue(code="482913")),
         ("bt_no_pipewire", lambda: blue(dict(BT, pipewire=False, output=""))),
         ("bt_speaker_no_pipewire", lambda: blue(dict(BT, pipewire=False, output=""), dev=0)),
+        ("bt_sudo_password", lambda: (blue(dict(BT, pipewire=False, output=""), dev=0), app.open_sudo_form(),
+                                      app.set_text("hunter2"))),
         ("bt_off", lambda: blue(dict(BT, power=False, devs=[]))),
         ("bt_empty", lambda: blue(dict(BT, devs=[]))),
         ("bt_none", lambda: blue({"error": "noctl", "power": False, "devs": [], "name": ""})),

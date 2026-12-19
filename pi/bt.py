@@ -284,15 +284,24 @@ def have_pipewire():
     return bool(shutil.which("wpctl"))
 
 
-def setup_pipewire(log_path=None):
+NEEDS_PASSWORD = "Needs your Pi password."
+WRONG_PASSWORD = "Wrong password. Try again."
+
+
+def setup_pipewire(log_path=None, password=None):
     """Install PipeWire and make it the Pi's sound system, so Bluetooth speakers can play. Takes a few minutes and
-    needs the internet and sudo without a password (the default Pi user has both). Writes every step to log_path.
-    Returns (ok, message). Field Station restarts afterwards so its sound connects to PipeWire."""
+    needs the internet and sudo. Without password, sudo must not ask for one (the default Pi user); if it does,
+    this returns (False, NEEDS_PASSWORD) and the screen asks for it. The password only goes to sudo's stdin: it
+    is never saved or logged. Writes every step to log_path. Returns (ok, message). Field Station restarts
+    afterwards so its sound connects to PipeWire."""
     log = []
+    sudo = ["sudo", "-S", "-p", ""] if password else ["sudo", "-n"]
+    feed = (password + "\n") if password else None
 
     def step(cmd, timeout=60):
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                               input=feed if cmd[0] == "sudo" else None)
             log.append(f"$ {' '.join(cmd)}\n{r.stdout}{r.stderr}(exit {r.returncode})\n")
             return r.returncode == 0, r.stdout + r.stderr
         except Exception as e:
@@ -308,10 +317,15 @@ def setup_pipewire(log_path=None):
                 pass
         return ok, msg
 
-    apt = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
+    apt = sudo + ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
     ok, out = step(apt + ["install", "-y", "--no-install-recommends"] + PIPEWIRE, timeout=900)
-    if not ok and "password" in out.lower():
-        return done(False, "Not allowed: needs sudo. See the README.")
+    o = out.lower()
+    if not ok and ("incorrect password" in o or "sorry, try again" in o):
+        return done(False, WRONG_PASSWORD)
+    if not ok and "not in the sudoers" in o:
+        return done(False, "This Pi user can't install. See the README.")
+    if not ok and "password" in o:
+        return done(False, NEEDS_PASSWORD)
     if not ok:                     # an old package list: refresh it once, then try again
         step(apt + ["update"], timeout=600)
         ok, out = step(apt + ["install", "-y", "--no-install-recommends"] + PIPEWIRE, timeout=900)
@@ -321,8 +335,8 @@ def setup_pipewire(log_path=None):
     # PulseAudio (older Pi OS) steps aside; PipeWire starts now and at every boot, even with nobody logged in
     step(["systemctl", "--user", "disable", "--now", "pulseaudio.service", "pulseaudio.socket"])
     ok, _ = step(["systemctl", "--user", "enable", "--now", "pipewire", "pipewire-pulse", "wireplumber"])
-    step(["sudo", "-n", "loginctl", "enable-linger", getpass.getuser()])
-    step(["sudo", "-n", "systemctl", "restart", "bluetooth"])      # so PipeWire sees connected speakers
+    step(sudo + ["loginctl", "enable-linger", getpass.getuser()])
+    step(sudo + ["systemctl", "restart", "bluetooth"])      # so PipeWire sees connected speakers
     if not ok or not have_pipewire():
         return done(False, "PipeWire installed but didn't start. Reboot, then try.")
     return done(True, "Bluetooth sound is ready.")

@@ -1713,17 +1713,33 @@ class App2(fs.App):
         self.button((12 + 3 * (bw + 8), y, bw, 58), "SURE?" if armed else "FORGET", self.bt_forget, fs.RED,
                     active=armed, size=20)
 
-    def bt_get_sound(self):
-        """One tap (and a second to be sure): install PipeWire so sound can play on Bluetooth, then restart."""
-        if not self.ask_confirm("btsound", "Tap again: installs PipeWire, a few minutes"):
+    def bt_get_sound(self, password=None):
+        """One tap (and a second to be sure): install PipeWire so sound can play on Bluetooth, then restart.
+        If sudo wants a password, the password screen asks for it and this runs again with it."""
+        if password is None and not self.ask_confirm("btsound", "Tap again: installs PipeWire, a few minutes"):
             return
 
         def go():
-            ok, msg = bt.setup_pipewire(os.path.join(fs.NOTES, "settings", "bt-sound-log.txt"))
+            ok, msg = bt.setup_pipewire(os.path.join(fs.NOTES, "settings", "bt-sound-log.txt"), password)
             if ok:      # restart so pygame's sound reconnects through PipeWire
                 fs.post("update", msg=msg + " Restarting...", restart=True)
+            elif msg in (bt.NEEDS_PASSWORD, bt.WRONG_PASSWORD):
+                fs.post("btsudo", msg=msg if password else "")
+                return False, ""
             return ok, "" if ok else msg
         self.bt_act("Getting Bluetooth sound. A few minutes, keep the Pi on...", go)
+
+    def open_sudo_form(self, msg=""):
+        """The Wi-Fi password screen, asking for the Pi's own password (for sudo). Never saved."""
+        self.wform = {"ssid": "", "pw": "", "profile": None, "hidden": False, "step": "pw", "show": False,
+                      "back": "btdev", "sudo": True}
+        self.mode = "wifipw"
+        self.keyboard = True
+        self.sym = self.caps = self.shift = self.shift_manual = False
+        if msg:
+            self.say(msg, fs.WARN, 3)
+            self.snd.play("error")
+        self.dirty = True
 
     def bt_act(self, busy, fn, chime=None):
         self.mode = "bt"
@@ -1748,12 +1764,22 @@ class App2(fs.App):
         self.dirty = True
 
     def wform_cancel(self):
+        self.wform["pw"] = ""
         self.keyboard = False
         self.mode = self.wform["back"]
         self.dirty = True
 
     def wform_next(self):
         f = self.wform
+        if f.get("sudo"):
+            if not f["pw"]:
+                self.say("Type your Pi password first.", fs.WARN, 2)
+                return
+            pw, f["pw"] = f["pw"], ""             # don't keep it on the form
+            self.keyboard = False
+            self.mode = "btdev"
+            self.bt_get_sound(pw)
+            return
         if f["step"] == "ssid":
             if not f["ssid"].strip():
                 self.say("Type the network name first.", fs.WARN, 2)
@@ -1775,10 +1801,14 @@ class App2(fs.App):
     def draw_wifipw(self):
         f = self.wform
         pw_step = f["step"] == "pw"
-        title = ("HIDDEN NETWORK" if f["hidden"] else "NEW PASSWORD" if f["profile"] else "JOIN NETWORK")
-        self.header(title, (f["ssid"][:24] if pw_step else "step 1 of 2: name") if f["hidden"] or pw_step else "")
-        label = ("Password" + ("  (leave empty for an open network)" if f["hidden"] else "")) if pw_step \
-            else "Network name (exactly as it is, capitals count)"
+        sudo = f.get("sudo")
+        title = ("PI PASSWORD" if sudo else "HIDDEN NETWORK" if f["hidden"] else "NEW PASSWORD" if f["profile"]
+                 else "JOIN NETWORK")
+        self.header(title, "to install Bluetooth sound" if sudo else
+                    (f["ssid"][:24] if pw_step else "step 1 of 2: name") if f["hidden"] or pw_step else "")
+        label = ("Your Pi login password (sudo). Used once, never saved." if sudo else
+                 ("Password" + ("  (leave empty for an open network)" if f["hidden"] else "")) if pw_step
+                 else "Network name (exactly as it is, capitals count)")
         self.text(label, (16, 52), 16, fs.MID)
         box = pygame.Rect(12, 74, fs.W - 24, 56)
         pygame.draw.rect(self.s, fs.PANEL, box, border_radius=10)
@@ -1796,7 +1826,8 @@ class App2(fs.App):
         if pw_step:
             self.button((12 + bw + 10, y, bw, 52), "HIDE" if f["show"] else "SHOW", self.wform_show, size=20,
                         active=f["show"])
-        self.button((12 + 2 * (bw + 10), y, bw, 52), "CONNECT" if pw_step else "NEXT", self.wform_next,
+        self.button((12 + 2 * (bw + 10), y, bw, 52), "INSTALL" if sudo else "CONNECT" if pw_step else "NEXT",
+                    self.wform_next,
                     fs.WARN, size=20)
         self.draw_keyboard()
 
@@ -2297,7 +2328,8 @@ class App2(fs.App):
                 key(dx, y, fs.W - 4 - dx, "del", None, "DEL <")
         y = y0 + 4 + 3 * (kh + gap)
         enter = ("SAVE" if self.mode == "tname" else
-                 ("JOIN" if self.wform["step"] == "pw" else "NEXT") if self.mode == "wifipw" else
+                 ("INSTALL" if self.wform.get("sudo") else "JOIN" if self.wform["step"] == "pw" else "NEXT")
+                 if self.mode == "wifipw" else
                  "ENTER" if self.kind == "quick" else "NEXT")
         row = [(int(unit * 1.5), "sym", None, "ABC" if self.sym else "123"), (unit, "char", ",", ","),
                (unit * 5, "char", " ", "SPACE"), (unit, "char", ".", "."), (0, "enter", None, enter)]
@@ -2555,6 +2587,9 @@ class App2(fs.App):
             self.versions = e.state
             self.upd_branch = e.state.get("current") or self.upd_branch
             self.dirty = True
+            return
+        if e.kind == "btsudo":
+            self.open_sudo_form(e.msg)
             return
         if e.kind == "btcode":
             self.bt_code = e.code
