@@ -138,6 +138,18 @@ def main():
         if show:
             app.wform_show()
 
+    VERSIONS = [
+        {"branch": "feature/jasper-hub", "name": "jasper hub", "date": "2026-12-19",
+         "what": "Pi: Field Station connects to the JASPER hub. JASPER owns the mic and speaker and talks out loud"},
+        {"branch": "feature/big-tiles", "name": "big tiles", "date": "2026-12-18", "what": "Bigger home tiles"}]
+
+    def versions(current, found, error=None):
+        app.versions_busy = False
+        app.versions = {"error": error, "current": current, "list": found}
+        app.upd_branch = current
+        app.open_system()
+        app.open_update()
+
     steps = [
         ("home", app.go_home),
         ("problem", lambda: app.open_note("problem")),
@@ -190,6 +202,12 @@ def main():
                                 app.go_home())),
         ("home_reset", lambda: (app.state.pop("layout", None), app.go_home())),
         ("spin_ended_flash", spin_ended),
+        ("update", lambda: versions("main", VERSIONS)),
+        ("update_on_test", lambda: versions("feature/jasper-hub", VERSIONS)),
+        ("update_none", lambda: versions("main", [])),
+        ("update_offline", lambda: versions("main", [], "No internet. Check Wi-Fi.")),
+        ("system_on_test", lambda: (versions("feature/jasper-hub", VERSIONS), app.open_system())),
+        ("update_back", lambda: versions("main", VERSIONS)),
     ]
     def add_jasper():
         # a stand-in JASPER in ~/jasper (HOME is a temp folder here), loaded the same way the app does at start
@@ -211,7 +229,7 @@ def main():
     # every screen again at text size L (nothing should spill out of its button), then S
     big = ["home", "problem", "problem_kb", "quick", "log", "view", "loops", "loop_detail", "pad",
            "spin_running", "today", "status", "system", "info", "wifi", "bt", "bt_speaker", "wifi_connected", "wifi_password", "theme",
-           "settings", "layout"]
+           "settings", "layout", "update"]
     by_name = dict(steps)
     steps.append(("large_set", lambda: (setattr(app, "spin", None), app.set_pref("text_size", "L"), app.open_settings())))
     steps += [("large_" + n, by_name[n]) for n in big]
