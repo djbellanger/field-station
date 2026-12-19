@@ -5,6 +5,8 @@ main thread. Nothing here raises: failures come back as (False, message).
 Sound to a Bluetooth speaker: once it's connected, use_for_sound() makes it the Pi's sound output (PipeWire's
 wpctl, on Raspberry Pi OS Bookworm with the desktop), so Field Station's sounds and JASPER's voice play there.
 """
+import datetime
+import os
 import queue
 import re
 import shutil
@@ -80,6 +82,8 @@ def error(out):
         return "Not allowed to change Bluetooth on this Pi."
     if "no default controller" in o:
         return "This Pi has no Bluetooth."
+    if "set power on" in o and "error.failed" in o:
+        return "Bluetooth didn't start. Tap REBOOT, then try again."
     last = [ln.strip() for ln in out.splitlines() if ln.strip()]
     return (last[-1] if last else "Bluetooth error.")[:46]
 
@@ -127,16 +131,63 @@ def summary():
     return names[0] + " connected" if len(names) == 1 else f"{len(names)} connected"
 
 
+LOG = os.path.expanduser("~/FieldNotes/settings/bluetooth-log.txt")
+
+
+def log(text):
+    """Keeps the last 80 lines of what Bluetooth said, readable on the phone: FieldNotes/settings/bluetooth-log.txt."""
+    try:
+        try:
+            with open(LOG) as f:
+                old = f.read().splitlines()[-79:]
+        except OSError:
+            old = []
+        with open(LOG, "w") as f:
+            f.write("\n".join(old + [f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}"]) + "\n")
+    except OSError:
+        pass
+
+
+def unblock():
+    """rfkill: switch the Bluetooth radio back on. rfkill lives in /usr/sbin, which apps often can't see."""
+    tried = []
+    for cmd in (["rfkill", "unblock", "bluetooth"], ["/usr/sbin/rfkill", "unblock", "bluetooth"],
+                ["sudo", "-n", "/usr/sbin/rfkill", "unblock", "bluetooth"]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            tried.append(f"{' '.join(cmd)}: {r.returncode} {r.stderr.strip()[:60]}")
+            if r.returncode == 0:
+                break
+        except Exception as e:
+            tried.append(f"{' '.join(cmd)}: {e.__class__.__name__}")
+    return tried
+
+
+def rfkill_list():
+    for cmd in (["rfkill", "list", "bluetooth"], ["/usr/sbin/rfkill", "list", "bluetooth"]):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip().replace("\n", " | ")
+        except Exception:
+            continue
+    return "rfkill not found"
+
+
 def power(on):
     ok, out = ctl(["power", "on" if on else "off"])
-    if not ok and on and "blocked" in out.lower():      # rfkill: unblock, then try again
-        for cmd in (["rfkill", "unblock", "bluetooth"], ["sudo", "-n", "rfkill", "unblock", "bluetooth"]):
-            try:
-                subprocess.run(cmd, capture_output=True, timeout=5)
-            except Exception:
-                pass
-        time.sleep(1)
-        ok, out = ctl(["power", "on"])
+    if not ok and on:
+        # Most often the radio is switched off (rfkill). Newer BlueZ says "org.bluez.Error.Failed" for that,
+        # not "Blocked", so unblock on any failure. The chip can also need a moment after unblocking.
+        log("power on failed: " + " ".join(out.split())[-160:] + " | rfkill: " + rfkill_list())
+        for wait in (1.5, 4):
+            for line in unblock():
+                log("  " + line)
+            time.sleep(wait)
+            ok, out = ctl(["power", "on"])
+            log(("  retry ok" if ok else "  retry failed: " + " ".join(out.split())[-120:]))
+            if ok:
+                break
+        if not ok:
+            log("  gave up. rfkill: " + rfkill_list())
     return ok, ("Bluetooth on." if on else "Bluetooth off.") if ok else error(out)
 
 

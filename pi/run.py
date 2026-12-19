@@ -60,8 +60,22 @@ def git_pull(path):
     fs.run(["git", "-C", path, "config", "core.fileMode", "false"])   # ignore chmod-only changes
     old = fs.run(["git", "-C", path, "rev-parse", "HEAD"])
     r = subprocess.run(["git", "-C", path, "pull", "--ff-only"], capture_output=True, text=True, timeout=60)
+    ok, extra = r.returncode == 0, ""
+    if not ok and ("fast-forward" in r.stderr or "diverg" in r.stderr):
+        # GitHub's history was rewritten. The Pi never makes commits of its own, so when nothing on it was
+        # edited by hand, take GitHub's version as it is.
+        st = subprocess.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=no"],
+                            capture_output=True, text=True, timeout=30)
+        edited = st.stdout.strip() if st.returncode == 0 else "(git status failed)"
+        if not edited:
+            r2 = subprocess.run(["git", "-C", path, "reset", "--hard", "@{u}"], capture_output=True, text=True,
+                                timeout=30)
+            ok = r2.returncode == 0
+            extra = f"\nhistory changed on GitHub, reset to it: exit {r2.returncode}\n{r2.stdout}{r2.stderr}"
+        else:
+            extra = "\nhistory changed on GitHub, but files here were edited, so nothing was changed:\n" + edited
     new = fs.run(["git", "-C", path, "rev-parse", "HEAD"])
-    return r.returncode == 0, old != new, f"{path}: exit {r.returncode}, {old[:7]} -> {new[:7]}\n{r.stdout}{r.stderr}"
+    return ok, old != new, f"{path}: exit {r.returncode}, {old[:7]} -> {new[:7]}\n{r.stdout}{r.stderr}{extra}"
 
 
 def apply_prefs(state):
@@ -448,8 +462,51 @@ def wifi_error(err):
     return re.sub(r"^Error:\s*", "", msg)[:46]
 
 
+def wifi_log(text):
+    """The last 80 Wi-Fi events, readable on the phone: FieldNotes/settings/wifi-log.txt."""
+    path = os.path.join(fs.NOTES, "settings", "wifi-log.txt")
+    try:
+        try:
+            with open(path) as f:
+                old = f.read().splitlines()[-79:]
+        except OSError:
+            old = []
+        with open(path, "w") as f:
+            f.write("\n".join(old + [f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {text}"]) + "\n")
+    except OSError:
+        pass
+
+
+def wifi_no_powersave(profiles=None):
+    """Pi Wi-Fi power saving is the usual reason a Pi drops off Wi-Fi. Turn it off for saved networks (it takes
+    effect the next time each one connects) and, where allowed, right now."""
+    for con in profiles if profiles is not None else [c for c, _ in wifi_saved().values()]:
+        _, cur, _ = nm(["-g", "802-11-wireless.powersave", "connection", "show", "id", con])
+        if not cur.strip().startswith("2"):
+            ok, _, err = nm(["connection", "modify", "id", con, "802-11-wireless.powersave", "2"])
+            wifi_log(f"power saving off for {con}: " + ("ok" if ok else err[:80]))
+    for cmd in (["iw", "dev", "wlan0", "set", "power_save", "off"],
+                ["sudo", "-n", "/usr/sbin/iw", "dev", "wlan0", "set", "power_save", "off"]):
+        try:
+            if subprocess.run(cmd, capture_output=True, timeout=5).returncode == 0:
+                break
+        except Exception:
+            continue
+
+
 def wifi_connect(ssid, password="", profile=None, hidden=False):
     """Join a network: a saved profile (optionally with a new password) or a new one. Returns (ok, message)."""
+    t0 = time.time()
+    ok, msg = _wifi_connect(ssid, password, profile, hidden)
+    wifi_log(f"connect {ssid} ({'saved' if profile else 'new'}): {'ok' if ok else msg} in {time.time() - t0:.0f} s")
+    if ok:
+        con = profile or wifi_saved().get(ssid, (None, False))[0]
+        if con:
+            wifi_no_powersave([con])
+    return ok, msg
+
+
+def _wifi_connect(ssid, password="", profile=None, hidden=False):
     if profile:
         if password:
             ok, _, err = nm(["connection", "modify", "id", profile, "wifi-sec.key-mgmt", "wpa-psk",
@@ -469,6 +526,8 @@ def wifi_connect(ssid, password="", profile=None, hidden=False):
             for con, _ in wifi_saved().values():
                 if con not in before:
                     nm(["connection", "delete", "id", con])
+    if not ok:
+        wifi_log("nmcli said: " + " ".join(err.split())[-200:])
     return (True, f"Connected to {ssid}.") if ok else (False, wifi_error(err))
 
 
@@ -490,6 +549,8 @@ class App2(fs.App):
         # sound on every Pi, speaker or not: with nothing plugged in it plays to no one and nothing breaks
         self.snd = sound.Sound(self.state.get("sound", "medium"), self.state.get("tap_sound", True))
         self.snd.play("start")
+        if shutil.which("nmcli"):
+            threading.Thread(target=self.wifi_startup, daemon=True).start()
         self.jasper_mod = load_jasper()
         self.jasper = None
         if self.jasper_mod:
@@ -1144,6 +1205,15 @@ class App2(fs.App):
             self.wifi_page = 0
             self.wifi_refresh(rescan=getattr(self, "wifi", None) is None)
         self.dirty = True
+
+    @staticmethod
+    def wifi_startup():
+        try:
+            wifi_no_powersave()
+            ok, out, _ = nm(["-t", "-f", "DEVICE,STATE,CONNECTION", "device", "status"])
+            wifi_log("app start: " + "; ".join(ln for ln in out.splitlines() if ln.startswith("wlan")))
+        except Exception as ex:
+            wifi_log(f"startup check failed: {ex.__class__.__name__}")
 
     def wifi_work(self, busy, fn=None, rescan=False):
         """Run fn() (returns (ok, message)) off the main thread, then reload the list.
