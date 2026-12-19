@@ -81,6 +81,7 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - HOME LAYOUT moved from SETTINGS to the SYSTEM hub
 
 ### Removed
+- The mouse pointer: the Pi is touch only now, so no pointer shows even if a mouse or touchpad is plugged in
 - Dead camera code (the camera was cut on Dec 9). Notes with photos from the phone still show their photo lines. The app no longer looks for picamera2 (#5)
 
 ### Fixed

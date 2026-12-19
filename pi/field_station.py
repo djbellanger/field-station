@@ -9,47 +9,6 @@ import os, sys, re, json, time, datetime, threading, subprocess, socket, shutil,
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
-# FS_CURSOR v2: theme colored pointer, hidden until the touchpad or mouse moves; touch never shows it
-def _fs_cursor():
-    _flip, _get = pygame.display.flip, pygame.event.get
-    st = {"show": False, "pos": (0, 0), "touch": 0.0}
-    def flip(*a, **k):
-        s = pygame.display.get_surface()
-        if s is None or not st["show"]:
-            return _flip()
-        x, y = st["pos"]
-        r = pygame.Rect(x, y, 15, 23).clip(s.get_rect())
-        under = s.subsurface(r).copy() if r.w and r.h else None
-        pts = [(x, y), (x, y + 17), (x + 4, y + 13), (x + 7, y + 20),
-               (x + 10, y + 19), (x + 7, y + 12), (x + 12, y + 12)]
-        g = globals()
-        pygame.draw.polygon(s, g.get("FG", (255, 255, 255)), pts)
-        pygame.draw.polygon(s, g.get("BG", (0, 0, 0)), pts, 1)
-        _flip()
-        if under is not None:
-            s.blit(under, r.topleft)
-    def get(*a, **k):
-        ev = _get(*a, **k)
-        redraw = False
-        now = time.time()
-        for e in ev:
-            if e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
-                st["touch"] = now
-                if st["show"]:
-                    st["show"] = False
-                    redraw = True
-            elif e.type == pygame.MOUSEMOTION and not getattr(e, "touch", False) and now - st["touch"] > 0.5:
-                st["pos"] = e.pos
-                st["show"] = True
-                redraw = True
-        if redraw:
-            flip()
-        return ev
-    pygame.display.flip = flip
-    pygame.display.update = lambda *a, **k: flip()
-    pygame.event.get = get
-_fs_cursor()
-
 
 VERSION = "1.1"
 W, H = 800, 480
@@ -869,6 +828,16 @@ class App:
             self.voice.proc.kill()
 
 
+def hide_pointer():
+    """Touch only: no mouse pointer ever, even if a mouse or touchpad is plugged in. The pointer is turned off
+    and made blank too, for screens where turning it off alone doesn't take."""
+    try:
+        pygame.mouse.set_visible(False)
+        pygame.mouse.set_cursor((8, 8), (0, 0), (0,) * 8, (0,) * 8)
+    except pygame.error:
+        pass
+
+
 def main():
     os.makedirs(NOTES, exist_ok=True)
     pygame.init()
@@ -877,7 +846,7 @@ def main():
         screen = pygame.display.set_mode((W, H))
     else:
         screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-        pygame.mouse.set_visible(False)
+    hide_pointer()
     pygame.display.set_caption("Field Station")
     app = App(screen)
     if "--shots" in sys.argv:          # render every screen to PNG for testing
