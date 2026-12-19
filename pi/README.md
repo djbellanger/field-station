@@ -79,7 +79,12 @@ Theme, colors and scanlines are saved in `~/FieldNotes/.state.json`.
 - **WI-FI says "Not allowed":** your user needs permission to change networks. The default Pi user has it; for another user run `sudo usermod -aG netdev $USER` and reboot
 - **No sound:** check SETTINGS > SOUND isn't OFF, and that DEVICE INFO doesn't say "no sound output". Run `python3 ~/field-station/pi/sound.py` to hear every sound. On Raspberry Pi OS, pick the output (headphones or HDMI) from the speaker icon on the desktop or with `sudo raspi-config`, System Options, Audio
 - **BLUETOOTH says "Not allowed":** your user needs permission to use Bluetooth. The default Pi user has it; for another user run `sudo usermod -aG bluetooth $USER` and reboot
-- **A Bluetooth speaker connects but there's no sound:** open it in BLUETOOTH and tap USE FOR SOUND. That needs Raspberry Pi OS with the desktop (PipeWire). On Lite, pick the output with `sudo raspi-config` instead
+- **A Bluetooth speaker connects but there's no sound:** open it in BLUETOOTH and tap USE FOR SOUND. If the button says **GET BT SOUND**, this Pi doesn't have PipeWire, the sound system that plays through Bluetooth: tap it twice and it installs PipeWire (a few minutes, needs internet), turns it on for every boot and restarts the app. Then tap USE FOR SOUND. If it fails, the steps are in `FieldNotes/settings/bt-sound-log.txt`, or do it by hand:
+  ```
+  sudo apt install -y pipewire pipewire-pulse pipewire-alsa wireplumber libspa-0.2-bluetooth
+  systemctl --user enable --now pipewire pipewire-pulse wireplumber
+  sudo loginctl enable-linger $USER
+  ```
 - **SYNC OFF on the home screen:** Syncthing isn't running on the Pi
 - **Deleted a note by mistake:** it's in `~/FieldNotes/.trash`; move it back to `~/FieldNotes`
 
