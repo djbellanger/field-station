@@ -221,6 +221,11 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/note/" />
             </intent-filter>
         </service>
+        <!-- Auto-update for the watch (#38) -->
+        <service
+            android:name=".WatchAutoJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".CalendarJob"
             android:exported="false"

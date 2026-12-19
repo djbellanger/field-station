@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 
 import java.io.File;
@@ -43,12 +44,16 @@ final class Installer {
         return false;
     }
 
-    private static void commit(Context c, File f) {
-        WatchInfo.update(c, "installing", "Installing on the watch. Tap Install on the watch screen.");
+    /** Starts the install. Blocks; call off the main thread. Asks for no tap when Android allows that (see below). */
+    static void commit(Context c, File f) {
+        WatchInfo.update(c, "installing", "Installing on the watch...");
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(c.getPackageName());
         params.setSize(f.length());
+        // Auto-update (#38): since this app installed its own last update, Android 12+ can update it with no tap.
+        // If Android still wants one, the receiver puts up a "tap to install" notification instead.
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         try {
             int id = pi.createSession(params);
             try (PackageInstaller.Session s = pi.openSession(id)) {
