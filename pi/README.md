@@ -12,21 +12,24 @@ Notes are plain Markdown files in `~/FieldNotes`. The [Android app](../README.md
 - **Capture Pad:** jump straight to one prompt
 - **Spin:** one small task picked for you, with a 10 minute timer
 - **Today:** what you should be doing now and what's next, from your own schedule file
-- **Status:** up/down lights for things on your network
+- **Status:** up/down lights for things on your network. Open it from SYSTEM > STATUS
 - **Wi-Fi:** see nearby networks, join one with a password, add a hidden network, switch between saved ones, forget one, or turn Wi-Fi off. Open it from SYSTEM > WI-FI
 - **Note log** with delete (deleted notes go to `FieldNotes/.trash`, so they can be recovered)
 - **Phone-style keyboard:** hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps
 - **10 themes**, dark or light. Tap any theme color to change it with a color wheel, saved per theme. Optional CRT scanlines (AUTO, OFF, SOFT, MEDIUM, STRONG)
-- **SYSTEM** is the hub for everything that isn't notes: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO and UPDATE, each showing its current value, plus EXIT, REBOOT and POWER OFF. Every screen under it has one way back, bottom left, and the title shows where you are (`SYSTEM > WI-FI`)
-- **One-tap UPDATE** pulls the newest version from GitHub and restarts
+- **Bluetooth:** pair a speaker, headphones or a keyboard right on the touchscreen. SCAN finds devices in pairing mode; tap one to pair (a keyboard shows a code to type on it). Tap a paired device to connect, disconnect, forget it, or **USE FOR SOUND** so the app's sounds and JASPER's voice play on it. Open it from SYSTEM > BLUETOOTH
+- **SYSTEM** is the hub for everything that isn't notes: WI-FI, BLUETOOTH, STATUS, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO and UPDATE, each showing its current value, plus EXIT, REBOOT and POWER OFF. Every screen under it has one way back to SYSTEM, bottom left, and the title shows where you are (`SYSTEM > WI-FI`)
+- **Sound:** chimes for saves, check-offs, the Spin timer, errors and JASPER, and a soft click on taps. Every Pi plays them, speaker or not; plug headphones, a speaker or an HDMI screen with speakers into any Pi and you hear them. SETTINGS > SOUND sets OFF / LOW / MEDIUM / HIGH and turns tap clicks on or off
+- **One-tap UPDATE** (in SYSTEM) pulls the newest version from GitHub and restarts
 
 ## Parts
 
 - Raspberry Pi 3 Model B+ (a 3B works too)
 - 5" DSI touchscreen, 800x480
 - USB microphone (optional, for voice notes)
+- Speaker or headphones (optional): the 3.5 mm jack, HDMI or USB audio
 - Power bank or 5V supply
-- Optional: a Bluetooth keyboard
+- Optional: a Bluetooth keyboard, speaker or headphones (the Pi 3B+ has Bluetooth built in)
 
 ## Install
 
@@ -50,7 +53,7 @@ To start the app on boot, add `python3 /home/<you>/field-station/pi/run.py` to y
 
 ## Update
 
-Tap **UPDATE** on the home screen. It pulls the latest code and restarts. If it fails, the message shows the real error. "No internet" means check Wi-Fi.
+Tap **SYSTEM**, then **UPDATE**. It pulls the latest code and restarts. If it fails, the message shows the real error. "No internet" means check Wi-Fi.
 
 ## Phone sync
 
@@ -74,6 +77,9 @@ Theme, colors and scanlines are saved in `~/FieldNotes/.state.json`.
 - **No voice:** SYSTEM shows the mic and the voice model status. Check that the USB mic is plugged in and the model folder exists
 - **WI-FI says it needs NetworkManager:** the Wi-Fi screen uses `nmcli`, which comes with Raspberry Pi OS Bookworm. On older systems, add networks with `sudo raspi-config` instead
 - **WI-FI says "Not allowed":** your user needs permission to change networks. The default Pi user has it; for another user run `sudo usermod -aG netdev $USER` and reboot
+- **No sound:** check SETTINGS > SOUND isn't OFF, and that DEVICE INFO doesn't say "no sound output". Run `python3 ~/field-station/pi/sound.py` to hear every sound. On Raspberry Pi OS, pick the output (headphones or HDMI) from the speaker icon on the desktop or with `sudo raspi-config`, System Options, Audio
+- **BLUETOOTH says "Not allowed":** your user needs permission to use Bluetooth. The default Pi user has it; for another user run `sudo usermod -aG bluetooth $USER` and reboot
+- **A Bluetooth speaker connects but there's no sound:** open it in BLUETOOTH and tap USE FOR SOUND. That needs Raspberry Pi OS with the desktop (PipeWire). On Lite, pick the output with `sudo raspi-config` instead
 - **SYNC OFF on the home screen:** Syncthing isn't running on the Pi
 - **Deleted a note by mistake:** it's in `~/FieldNotes/.trash`; move it back to `~/FieldNotes`
 
@@ -81,4 +87,6 @@ Theme, colors and scanlines are saved in `~/FieldNotes/.state.json`.
 
 - `run.py`: the app you run (v2 screens on top of v1)
 - `field_station.py`: the original v1 app, still used underneath
+- `bt.py`: Bluetooth for the BLUETOOTH screen, through `bluetoothctl`
+- `sound.py`: the app's sounds, made in code (no sound files)
 - `install.sh`: one-time switch from the old single-file install

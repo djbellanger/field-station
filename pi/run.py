@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Field Station launcher, v2.0.
 
-Runs the v1 app in field_station.py and adds five screens on top:
+Runs the v1 app in field_station.py and adds these screens on top:
   OPEN LOOPS   problem notes with no "Fix done" yet; checkbox to close, tap for details
   CAPTURE PAD  jump straight to one prompt (Who/What/When/Where/Why/How)
   SPIN         one small task picked for you, with a 10 minute timer
   TODAY        your goal sheet: where you are in the day and what's next
-  STATUS       up/down lights for things on the network (Grove server, etc.)
-  SYSTEM       the hub for everything else: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO, UPDATE
+  SYSTEM       the hub for everything that isn't notes: WI-FI, BLUETOOTH, STATUS, THEME, SETTINGS,
+               HOME LAYOUT, DEVICE INFO, UPDATE
   WI-FI        join, switch and forget Wi-Fi networks (NetworkManager)
+  BLUETOOTH    pair, connect and forget speakers, headphones and keyboards (bluetoothctl, bt.py)
+  STATUS       up/down lights for things on the network (Grove server, etc.)
 plus a phone-style keyboard (hold DEL to repeat, hold a letter for its symbol, 123 page, auto caps),
 DELETE on any note (moves it to ~/FieldNotes/.trash, so it's recoverable),
 and UPDATE, which pulls the newest code from GitHub and restarts.
+Sounds (sound.py) play on every Pi whether or not a speaker is plugged in.
 
 Settings live as plain text in ~/FieldNotes/settings so you can edit them in Obsidian on the phone:
   microtasks.md   one "- task" per line, mixed into SPIN
@@ -24,11 +27,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import field_station as fs   # noqa: E402
 import pygame                # noqa: E402
+import sound                 # noqa: E402
+import bt                    # noqa: E402
 
 fs.VERSION = "2.1.2"
 REPO = os.path.dirname(HERE)
 TEXT_SIZES = {"S": 0.88, "M": 1.0, "L": 1.15}
 SPIN_MINS = (5, 10, 15, 25)
+SOUND_LEVELS = [("off", "OFF"), ("low", "LOW"), ("medium", "MEDIUM"), ("high", "HIGH")]
 
 
 # ---------------------------------------------------------------- JASPER add-on (#37)
@@ -71,7 +77,7 @@ def spin_mins(state):
 # Home tiles: id, label. The order here is the default layout.
 TILES = [("problem", "PROBLEM\nNOTE"), ("quick", "QUICK\nNOTE"), ("voice", "VOICE\nNOTE"),
          ("pad", "CAPTURE\nPAD"), ("loops", "OPEN\nLOOPS"), ("spin", "SPIN"), ("today", "TODAY"),
-         ("log", "NOTE\nLOG"), ("status", "STATUS"), ("system", "SYSTEM")]
+         ("log", "NOTE\nLOG"), ("system", "SYSTEM")]
 TILE_IDS = [t for t, _ in TILES]
 TILE_NAME = {t: label.replace("\n", " ") for t, label in TILES}
 
@@ -481,6 +487,9 @@ class App2(fs.App):
         _state_seen[0] = state_mtime()
         self._state_t = 0
         apply_prefs(self.state)
+        # sound on every Pi, speaker or not: with nothing plugged in it plays to no one and nothing breaks
+        self.snd = sound.Sound(self.state.get("sound", "medium"), self.state.get("tap_sound", True))
+        self.snd.play("start")
         self.jasper_mod = load_jasper()
         self.jasper = None
         if self.jasper_mod:
@@ -533,7 +542,7 @@ class App2(fs.App):
         order, hidden, colors = layout(self.state)
         cbs = {"problem": lambda: self.open_note("problem"), "quick": lambda: self.open_note("quick"),
                "voice": lambda: self.open_note("quick", "voice"), "pad": self.open_pad, "loops": self.open_loops,
-               "spin": self.open_spin, "today": self.open_today, "log": self.open_log, "status": self.open_status,
+               "spin": self.open_spin, "today": self.open_today, "log": self.open_log,
                "system": self.open_system}
         labels = dict(TILES)
         labels["loops"] += f"\n{loops}"
@@ -552,11 +561,9 @@ class App2(fs.App):
             self._sync_t = time.time()
         j = f"  |  JASPER {getattr(self.jasper_mod, '__version__', '')}" if self.jasper else ""
         line, size = f"{self._sync}  |  voice {self.voice.status}  |  v{fs.VERSION}{j}", 17
-        while size > 10 and fs.font(size).size(line)[0] > fs.W - 336:   # keep clear of UPDATE
+        while size > 10 and fs.font(size).size(line)[0] > fs.W - 32:
             size -= 1
         self.text(line, (16, 446), size, fs.MID)
-        self.button((fs.W - 316, 436, 148, 38), "UPDATE", self.update_app, size=18)
-        self.button((fs.W - 160, 436, 148, 38), "THEME", self.open_theme, size=18)
 
     def footer_home(self, extra=()):
         y = fs.H - 70
@@ -619,6 +626,7 @@ class App2(fs.App):
         if mark_done(fname):
             self.undo = (fname, before, time.time() + 5)
             self.say("Checked off.", None, 1.5)
+            self.snd.play("done")
         self.loops = open_loops()
         self.mode = back
 
@@ -636,6 +644,7 @@ class App2(fs.App):
         self.undo = None
         self.loops = open_loops()
         self.say("Reopened.", None, 1.5)
+        self.snd.play("undo")
 
     # detail panel
     def open_loop_detail(self, fname):
@@ -737,6 +746,8 @@ class App2(fs.App):
     def spin_start(self):
         self.spin["t0"] = time.time()
         self.spin["secs"] = spin_mins(self.state) * 60
+        self.spin["rung"] = 0
+        self.snd.play("go")
 
     def spin_flash(self):
         """For 10 seconds after a Spin timer ends, flash a thick border on whatever screen is showing."""
@@ -746,11 +757,16 @@ class App2(fs.App):
         over = time.time() - sp["t0"] - sp["secs"]
         if 0 <= over < 10 and int(over * 2) % 2 == 0:
             pygame.draw.rect(self.s, fs.WARN, (0, 0, fs.W, fs.H), 12)
+        if 0 <= over < 10 and sp.get("rung", 0) <= over // 5:     # the chime rings twice while it flashes
+            sp["rung"] = int(over // 5) + 1
+            self.snd.play("timer")
 
     def refresh_sys(self):
         super().refresh_sys()
         info = dict(self.sysinfo)   # build a new dict and swap it in: draw may be reading the old one
         info["JASPER"] = self.jasper_label()
+        info["Sound"] = self.sound_label()
+        info["Bluetooth"] = bt.summary()
         self.sysinfo = info
 
     def sys_tick(self):
@@ -767,29 +783,25 @@ class App2(fs.App):
             threading.Thread(target=work, daemon=True).start()
 
     # ----- navigation: SYSTEM is the hub; every screen under it has one way back, bottom left
-    SUBS = ("settings", "theme", "layout", "wifi", "info")
+    SUBS = ("settings", "theme", "layout", "wifi", "bt", "status", "info")
 
     def enter(self, mode):
-        """Open a screen and remember where you came from (HOME or SYSTEM), so BACK goes there."""
-        if self.mode in ("home", "system"):
-            self.came_from = self.mode
+        """Open a screen under SYSTEM. Every one of them is reached from SYSTEM, so BACK goes there."""
         self.mode = mode
         self.dirty = True
 
     def go_back(self):
-        if getattr(self, "came_from", "system") == "home":
-            self.go_home()
-        else:
-            self.open_system()
+        self.open_system()
 
     def back_label(self):
-        return "< HOME" if getattr(self, "came_from", "system") == "home" else "< SYSTEM"
+        return "< SYSTEM"
 
     def back_button(self):
-        self.button((12, fs.H - 74, 200, 62), self.back_label(), self.go_back)
+        self.button((12, fs.H - 74, 200, 62), "< SYSTEM", self.go_back)
 
-    def crumb(self, name):
-        return name if getattr(self, "came_from", "system") == "home" else "SYSTEM > " + name
+    @staticmethod
+    def crumb(name):
+        return "SYSTEM > " + name
 
     def header(self, title, right=""):
         """v1 header, but the right side gives way when a long title (SYSTEM > ...) needs the room."""
@@ -809,23 +821,32 @@ class App2(fs.App):
         st = self.state
         theme = next((t[1] for t in fs.THEMES if t[0] == st.get("theme", "wasteland")), "WASTELAND")
         order, hidden, _ = layout(st)
-        size = {"S": "small", "M": "medium", "L": "large"}.get(st.get("text_size"), "medium")
         wifi = info.get("Wi-Fi", "...")
-        tiles = [("WI-FI", wifi if wifi != "not connected" else "not connected", self.open_wifi,
-                  fs.WARN if wifi == "not connected" else None),
+        blue = info.get("Bluetooth", "...")
+        if blue.endswith(" connected") and not blue[0].isdigit():
+            blue = blue[:-len(" connected")]          # just the device's name; the tile has no room for more
+        down = [n for n, (ok, _) in self.stat.items() if ok is False]
+        status = (f"{len(down)} down" if down else f"{len(self.stat)} up") if self.stat else "up/down lights"
+        tiles = [("WI-FI", wifi, self.open_wifi, fs.WARN if wifi == "not connected" else None),
+                 ("BLUETOOTH", blue, self.open_bt, None),
+                 ("STATUS", status, self.open_status, fs.WARN if down else None),
                  ("THEME", theme.lower(), self.open_theme, None),
-                 ("SETTINGS", f"text {size}, spin {spin_mins(st)} min", self.open_settings, None),
-                 ("HOME LAYOUT", f"{len(order) - len(hidden)} of {len(order)} tiles shown", self.open_layout, None),
+                 ("SETTINGS", f"sound {st.get('sound', 'medium')}", self.open_settings, None),
+                 ("HOME LAYOUT", f"{len(order) - len(hidden)} of {len(order)} shown", self.open_layout, None),
                  ("DEVICE INFO", "IP " + info.get("IP", "...") if info else "IP ...", self.open_info, None),
-                 ("UPDATE", "get the newest version", self.update_app, None)]
-        tw, th, gap = (fs.W - 24 - 2 * 12) // 3, 158, 12
+                 ("UPDATE", "newest version", self.update_app, None)]
+        cols, gap = 4, 10
+        tw, th = (fs.W - 24 - (cols - 1) * gap) // cols, 158
         for i, (name, sub, cb, col) in enumerate(tiles):
-            x, y = 12 + (i % 3) * (tw + gap), 56 + (i // 3) * (th + gap)
+            x, y = 12 + (i % cols) * (tw + gap), 56 + (i // cols) * (th + gap)
             r = pygame.Rect(x, y, tw, th)
             self.button(r, "", cb, col)
-            self.text(name, (r.centerx, r.y + 46), 28, col or fs.FG, center=True)
+            n = 26
+            while n > 12 and fs.font(n).size(name)[0] > tw - 16:
+                n -= 1
+            self.text(name, (r.centerx, r.y + 46), n, col or fs.FG, center=True)
             f, sub = fs.font(16), sub or ""
-            while f.size(sub)[0] > tw - 20 and len(sub) > 4:
+            while f.size(sub)[0] > tw - 16 and len(sub) > 4:
                 sub = sub[:-4] + "..."
             self.text(sub, (r.centerx, r.y + 96), 16, fs.MID, center=True)
         y = fs.H - 70
@@ -841,8 +862,10 @@ class App2(fs.App):
     def draw_info(self):
         self.sys_tick()
         self.header(self.crumb("DEVICE INFO"))
-        for i, (k, v) in enumerate(self.sysinfo.items()):
-            y = 58 + i * 36
+        rows = list(self.sysinfo.items())
+        step = min(36, (fs.H - 130) // max(1, len(rows)))     # every row clears the back button
+        for i, (k, v) in enumerate(rows):
+            y = 56 + i * step
             self.text(k, (30, y), 22, fs.MID)
             self.text(v[:40], (230, y), 22)
         self.back_button()
@@ -864,6 +887,10 @@ class App2(fs.App):
                 from jasper.screen import Overlay
                 self.jscreen = Overlay((fs.W, fs.H))
                 self.jlisten = Listener(self.jasper, on_event=lambda k, d: fs.post("jasper", what=k, data=d))
+                sp = getattr(self.jlisten, "speaker", None)
+                if sp is not None:        # JASPER ignores the mic while he talks; a chime counts as talking
+                    talking = sp.busy
+                    sp.busy = lambda: talking() or self.snd.busy()
                 self.jlisten.start()
             elif self.jlisten:
                 self.jlisten.pause(not on)
@@ -925,30 +952,56 @@ class App2(fs.App):
         apply_prefs(self.state)
         self.dirty = True
 
+    def set_sound(self, level=None, taps=None):
+        if level:
+            self.set_pref("sound", level)
+        if taps is not None:
+            self.set_pref("tap_sound", taps)
+        self.snd.set(level, taps)
+        if level:
+            self.snd.play("saved", level)      # hear the new level right away
+        self.sys_t = 0                         # DEVICE INFO picks up the change
+
+    def sound_label(self):
+        """For DEVICE INFO. Runs off the main thread."""
+        if self.snd.backend == "none":
+            return "no sound output"
+        out = self.state.get("sound", "medium") + (" (aplay)" if self.snd.backend == "aplay" else "")
+        card = re.search(r"card \d+: .*?\[(.*?)\]", fs.run(["aplay", "-l"]))
+        return out + (", " + card.group(1) if card else "")
+
     def draw_settings(self):
         st = self.state
         self.header(self.crumb("SETTINGS"))
-        self.text("TEXT SIZE", (16, 60), 20, fs.MID)
+        self.text("TEXT SIZE", (16, 54), 20, fs.MID)
         cur = st.get("text_size") if st.get("text_size") in TEXT_SIZES else "M"
         bw = (fs.W - 24 - 2 * 10) // 3
         for i, (k, name) in enumerate([("S", "SMALL"), ("M", "MEDIUM"), ("L", "LARGE")]):
-            self.button((12 + i * (bw + 10), 88, bw, 66), name, lambda k=k: self.set_pref("text_size", k),
+            self.button((12 + i * (bw + 10), 78, bw, 54), name, lambda k=k: self.set_pref("text_size", k),
                         active=k == cur, size=24)
-        self.text("SPIN TIMER", (16, 172), 20, fs.MID)
+        self.text("SPIN TIMER  (flashes and chimes when it ends)", (16, 146), 20, fs.MID)
         cur = spin_mins(st)
         bw = (fs.W - 24 - 3 * 10) // 4
         for i, m in enumerate(SPIN_MINS):
-            self.button((12 + i * (bw + 10), 200, bw, 66), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
+            self.button((12 + i * (bw + 10), 170, bw, 54), f"{m} MIN", lambda m=m: self.set_pref("spin_min", m),
                         active=m == cur, size=24)
-        self.text("The screen flashes when a Spin timer ends.", (16, 284), 18, fs.DIM)
-        self.text("JASPER", (16, 336), 20, fs.MID)
+        self.text("SOUND", (16, 238), 20, fs.MID)
+        cur = st.get("sound") if st.get("sound") in sound.LEVELS else "medium"
+        taps = st.get("tap_sound", True)
+        bw = (fs.W - 24 - 4 * 10) // 5
+        for i, (k, name) in enumerate(SOUND_LEVELS):
+            self.button((12 + i * (bw + 10), 262, bw, 54), name, lambda k=k: self.set_sound(level=k),
+                        active=k == cur, size=22)
+        self.button((12 + 4 * (bw + 10), 262, bw, 54), "TAPS: " + ("ON" if taps else "OFF"),
+                    lambda: self.set_sound(taps=not taps), active=taps and cur != "off", size=20)
+        self.text("JASPER", (16, 348), 20, fs.MID)
         if self.jasper:
             on = self.state.get("hey_jasper", True)
-            self.button((160, 322, 400, 56), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
+            self.button((160, 332, 400, 54), "HEY JASPER: " + ("ON" if on else "OFF"), self.jasper_toggle,
                         size=22, active=on)
         else:
             label = "GET JASPER (add-on)" if not os.path.isdir(JASPER_DIR) else "JASPER DIDN'T LOAD"
-            self.button((160, 322, 400, 56), label, self.jasper_install, size=22)
+            self.button((160, 332, 400, 54), label, self.jasper_install, size=22)
         self.back_button()
 
     # ----- HOME LAYOUT
@@ -1008,6 +1061,7 @@ class App2(fs.App):
         if self.spin.get("file"):
             mark_done(self.spin["file"])
         self.say("Done. That counts.", None, 2)
+        self.snd.play("done")
         self.respin()
 
     # ----- TODAY
@@ -1048,7 +1102,7 @@ class App2(fs.App):
 
     # ----- STATUS
     def open_status(self):
-        self.mode = "status"
+        self.enter("status")
         self.stat_t = 0
 
     def refresh_status(self):
@@ -1065,7 +1119,7 @@ class App2(fs.App):
         if time.time() - self.stat_t > 15:
             self.refresh_status()
         checks = status_checks()
-        self.header("STATUS", "checks every 15s")
+        self.header(self.crumb("STATUS"), "checks every 15s")
         if not checks:
             self.text("Add lines like 'Grove host 7777' to status.txt", (fs.W // 2, 200), 22, fs.MID, center=True)
         for i, (name, host, port) in enumerate(checks[:8]):
@@ -1076,7 +1130,8 @@ class App2(fs.App):
             self.text(name, (58, y), 24)
             self.text("checking" if ok is None else (f"UP {ms} ms" if ok else "DOWN"), (330, y + 2), 22, col)
             self.text(f"{host}:{port}"[:26], (520, y + 4), 17, fs.DIM)
-        self.footer_home([("CHECK NOW", self.refresh_status, None)])
+        self.back_button()
+        self.button((fs.W - 212, fs.H - 74, 200, 62), "CHECK NOW", self.refresh_status)
 
     # ----- WI-FI: see networks, join one, forget one, turn Wi-Fi on or off
     WIFI_PER = 5
@@ -1142,6 +1197,7 @@ class App2(fs.App):
                                      self.wifi_net)
         if e.msg:
             self.say(e.msg, None if e.ok else fs.WARN, 3)
+            self.snd.play("done" if e.ok else "error")
 
     def wifi_nets(self):
         return (getattr(self, "wifi", None) or {}).get("nets", [])
@@ -1304,6 +1360,223 @@ class App2(fs.App):
             ok, _, err = nm(["connection", "delete", "id", n["saved"]])
             return ok, f"Forgot {n['ssid']}." if ok else wifi_error(err)
         self.wifi_work(f"Forgetting {n['ssid']}...", go)
+
+    # ----- BLUETOOTH: see devices, pair, connect, disconnect, forget, send sound to a speaker
+    BT_PER = 5
+
+    def open_bt(self):
+        back_from_dev = self.mode == "btdev"
+        self.enter("bt")
+        if not back_from_dev or getattr(self, "bt", None) is None:
+            self.bt_page = 0
+            self.bt_work("")                       # quiet: the devices it already knows
+        self.dirty = True
+
+    def bt_work(self, busy, fn=None, scan=False, chime=None):
+        """Run fn() (returns (ok, message)) off the main thread, then reload the list. No busy text: a quiet
+        refresh that never blocks a tap and is skipped while anything else runs. Same as WI-FI."""
+        if busy and getattr(self, "bt_job", False):
+            self.say("Wait, still busy.", fs.WARN, 2)
+            return
+        if not busy and (getattr(self, "bt_job", False) or getattr(self, "bt_quiet", False)):
+            return
+        if busy:
+            self.bt_job, self.bt_busy = True, busy
+        else:
+            self.bt_quiet = True
+        self.bt_t = time.time()
+        self.dirty = True
+
+        def work():
+            ok, msg = True, ""
+            try:
+                if fn:
+                    ok, msg = fn()
+            except Exception as ex:
+                ok, msg = False, f"Bluetooth error: {ex.__class__.__name__}"
+            try:
+                state = bt.state(scan)
+            except Exception:
+                state = None
+            fs.post("bt", ok=ok, msg=msg, state=state, quiet=not busy, chime=chime)
+        threading.Thread(target=work, daemon=True).start()
+
+    def bt_done(self, e):
+        if e.quiet:
+            self.bt_quiet = False
+            if getattr(self, "bt_job", False):
+                return
+        else:
+            self.bt_job, self.bt_busy, self.bt_code = False, "", None
+            self.sys_t = 0                          # SYSTEM's tile shows the change
+        if e.state is not None:
+            self.bt = e.state
+            if self.mode == "btdev":
+                self.bt_dev = next((d for d in self.bt_devs() if d["mac"] == self.bt_dev["mac"]), self.bt_dev)
+        if e.msg:
+            self.say(e.msg, None if e.ok else fs.WARN, 3)
+            self.snd.play((e.chime or "done") if e.ok else "error")
+
+    def bt_devs(self):
+        return (getattr(self, "bt", None) or {}).get("devs", [])
+
+    def draw_bt(self):
+        b = getattr(self, "bt", None)
+        busy = getattr(self, "bt_busy", "")
+        if b and not busy and not b.get("error") and time.time() - getattr(self, "bt_t", 0) > 20:
+            self.bt_work("")
+        on = bool(b and b["power"])
+        conn = [d for d in self.bt_devs() if d["connected"]]
+        right = "off" if b and not on and not b.get("error") else (conn[0]["name"][:22] if conn else "")
+        self.header(self.crumb("BLUETOOTH"), right)
+        devs = self.bt_devs()
+        pages = max(1, (len(devs) + self.BT_PER - 1) // self.BT_PER)
+        self.bt_page = min(getattr(self, "bt_page", 0), pages - 1)
+        cx = fs.W // 2
+        if b is None:
+            self.text("Looking for Bluetooth...", (cx, 190), 24, fs.MID, center=True)
+        elif b.get("error") == "nobluez":
+            self.text("Bluetooth settings need bluetoothctl.", (cx, 170), 24, fs.MID, center=True)
+            self.text("sudo apt install bluez, then restart.", (cx, 210), 18, fs.DIM, center=True)
+        elif b.get("error") == "noctl":
+            self.text("No Bluetooth found on this Pi.", (cx, 170), 24, fs.MID, center=True)
+            self.text("A Pi 3B+ has it built in. A USB dongle works on others.", (cx, 210), 18, fs.DIM,
+                      center=True)
+        elif not on:
+            self.text("Bluetooth is off.", (cx, 170), 28, fs.MID, center=True)
+            self.text("Tap BLUETOOTH ON to use a speaker, headphones or a keyboard.", (cx, 214), 18, fs.DIM,
+                      center=True)
+        elif not devs:
+            self.text("No devices yet.", (cx, 170), 24, fs.MID, center=True)
+            self.text("Put your speaker or keyboard in pairing mode, then tap SCAN.", (cx, 210), 18, fs.DIM,
+                      center=True)
+        rh, gap = 56, 8
+        for i, d in enumerate(devs[self.bt_page * self.BT_PER:(self.bt_page + 1) * self.BT_PER]):
+            y = 54 + i * (rh + gap)
+            r = pygame.Rect(12, y, fs.W - 24, rh)
+            pygame.draw.rect(self.s, fs.PANEL, r, border_radius=8)
+            pygame.draw.rect(self.s, fs.FG if d["connected"] else (fs.OUTLINE or fs.DIM), r,
+                             3 if d["connected"] else 2, border_radius=8)
+            self.text(d["kind"][:10], (r.x + 14, y + 19), 15, fs.MID)
+            sound_here = d["connected"] and d["audio"] and b.get("output") and \
+                d["name"].lower() in b["output"].lower()
+            tag = ("SOUND HERE" if sound_here else "CONNECTED" if d["connected"] else "PAIRED" if d["paired"]
+                   else "TAP TO PAIR")
+            tcol = fs.FG if d["connected"] else fs.MID if d["paired"] else fs.WARN
+            tw = fs.font(16).size(tag)[0]
+            name, f = d["name"], fs.font(22)
+            while f.size(name)[0] > r.w - 160 - tw and len(name) > 4:
+                name = name[:-4] + "..."
+            self.text(name, (r.x + 130, y + 14), 22)
+            self.text(tag, (r.right - 16 - tw, y + 19), 16, tcol)
+            self.buttons.append((r, lambda d=d: self.bt_tap(d)))
+        code = getattr(self, "bt_code", None)
+        if busy and code:                # a keyboard asks you to type a code on it
+            box = pygame.Rect(60, 120, fs.W - 120, 210)
+            pygame.draw.rect(self.s, fs.PANEL, box, border_radius=12)
+            pygame.draw.rect(self.s, fs.WARN, box, 3, border_radius=12)
+            self.text("On the keyboard, type", (box.centerx, box.y + 30), 22, fs.MID, center=True)
+            self.text(code, (box.centerx, box.y + 76), 56, fs.WARN, center=True)
+            self.text("then press Enter", (box.centerx, box.y + 160), 22, fs.MID, center=True)
+        if busy:
+            line, col = busy, fs.WARN
+        elif conn:
+            line, col = "Connected: " + ", ".join(d["name"] for d in conn), fs.MID
+        elif b and on and devs:
+            line, col = "Tap a device to pair or connect.", fs.MID
+        else:
+            line, col = "", fs.MID
+        size = 17
+        while size > 10 and fs.font(size).size(line)[0] > fs.W - 48:
+            size -= 1
+        self.text(line, (24, 380), size, col)
+        y, bw = fs.H - 70, (fs.W - 24 - 4 * 8) // 5
+        ok = bool(b and not b.get("error"))
+        row = [(self.back_label(), self.go_back, None, False),
+               ("BLUETOOTH\n" + ("ON" if on else "OFF"), self.bt_toggle, None if ok else fs.DIM, on),
+               ("SCAN", self.bt_scan, None if ok and on else fs.DIM, False),
+               ("PREV", lambda: self.bt_turn(-1, pages), fs.DIM if self.bt_page == 0 else None, False),
+               ("NEXT", lambda: self.bt_turn(1, pages), fs.DIM if self.bt_page >= pages - 1 else None, False)]
+        for i, (label, cb, col, active) in enumerate(row):
+            self.button((12 + i * (bw + 8), y, bw, 58), label, cb, col, active=active, size=18)
+
+    def bt_turn(self, d, pages):
+        self.bt_page = max(0, min(pages - 1, self.bt_page + d))
+
+    def bt_scan(self):
+        b = getattr(self, "bt", None)
+        if b and b["power"] and not b.get("error"):
+            self.bt_work("Looking for devices (8 seconds)...", scan=True)
+
+    def bt_toggle(self):
+        b = getattr(self, "bt", None)
+        if not b or b.get("error"):
+            return
+        if b["power"]:
+            if any(d["connected"] for d in self.bt_devs()) and \
+                    not self.ask_confirm("btoff", "Tap again. Connected devices drop off."):
+                return
+            self.bt_work("Turning Bluetooth off...", lambda: bt.power(False))
+        else:
+            self.bt_work("Turning Bluetooth on...", lambda: bt.power(True))
+
+    def bt_tap(self, d):
+        if d["paired"]:
+            self.bt_dev = d
+            self.mode = "btdev"
+        else:
+            self.bt_code = None
+            self.bt_work(f"Pairing with {d['name']}... say yes on it if it asks.",
+                         lambda: bt.pair(d["mac"], d["name"], on_code=lambda c: fs.post("btcode", code=c)),
+                         chime="saved")
+
+    # one paired device: connect or disconnect, use it for sound, forget
+    def draw_btdev(self):
+        d = self.bt_dev
+        out = (getattr(self, "bt", None) or {}).get("output", "")
+        here = d["connected"] and d["audio"] and out and d["name"].lower() in out.lower()
+        self.header("BLUETOOTH", d["kind"].lower())
+        name, f = d["name"], fs.font(30)
+        while f.size(name)[0] > fs.W - 48 and len(name) > 4:
+            name = name[:-4] + "..."
+        self.text(name, (24, 62), 30)
+        rows = [("Status", "connected" if d["connected"] else "paired, not connected"),
+                ("Type", d["kind"].lower()),
+                ("Reconnects", "on its own" if d.get("trusted") else "when you tap CONNECT"),
+                ("Address", d["mac"])]
+        if d["audio"]:
+            rows.append(("Sound", "plays here" if here else "plays on " + (out or "the Pi")))
+        for i, (k, v) in enumerate(rows):
+            y = 116 + i * 40
+            self.text(k, (24, y), 22, fs.MID)
+            self.text(v[:34], (220, y), 22)
+        armed = self.confirm and self.confirm[0] == "btforget" and time.time() < self.confirm[1]
+        y, bw = fs.H - 70, (fs.W - 24 - 3 * 8) // 4
+        self.button((12, y, bw, 58), "< BLUETOOTH", self.open_bt, size=18)
+        if d["connected"]:
+            self.button((12 + (bw + 8), y, bw, 58), "DISCONNECT",
+                        lambda: self.bt_act(f"Disconnecting {d['name']}...", lambda: bt.disconnect(d["mac"], d["name"])),
+                        size=18)
+        else:
+            self.button((12 + (bw + 8), y, bw, 58), "CONNECT",
+                        lambda: self.bt_act(f"Connecting to {d['name']}...", lambda: bt.connect(d["mac"], d["name"])),
+                        fs.WARN, size=20)
+        can_sound = d["audio"] and d["connected"] and not here
+        self.button((12 + 2 * (bw + 8), y, bw, 58), "SOUND\nHERE" if here else "USE FOR\nSOUND",
+                    (lambda: self.bt_act("Switching sound...", lambda: bt.use_for_sound(d["name"]), "saved"))
+                    if can_sound else (lambda: None), None if can_sound else fs.DIM, active=here, size=18)
+        self.button((12 + 3 * (bw + 8), y, bw, 58), "SURE?" if armed else "FORGET", self.bt_forget, fs.RED,
+                    active=armed, size=20)
+
+    def bt_act(self, busy, fn, chime=None):
+        self.mode = "bt"
+        self.bt_work(busy, fn, chime=chime)
+
+    def bt_forget(self):
+        d = self.bt_dev
+        if not self.ask_confirm("btforget", f"Tap again to forget {d['name'][:20]}"):
+            return
+        self.bt_act(f"Forgetting {d['name']}...", lambda: bt.forget(d["mac"], d["name"]))
 
     # typing a network name (hidden networks) and password, with the on-screen keyboard
     def open_wform(self, n, hidden=False):
@@ -1888,10 +2161,13 @@ class App2(fs.App):
             return
         hit = next((r for r, _ in reversed(self.buttons) if r.collidepoint(pos)), None)
         self.tap = (hit, time.time(), self.mode) if hit else None
+        if hit:
+            self.snd.play("tap")
         if self.mode in ("edit", "tname", "wifipw") and self.keyboard:
             for r, kind, val, alt in self.kb_keys:
                 if r.collidepoint(pos):
                     self.held = ((time.time(), kind, val), alt, time.time())
+                    self.snd.play("tap")
                     if kind == "del":
                         self.key_press("BACK")
                     self.dirty = True
@@ -1961,8 +2237,10 @@ class App2(fs.App):
                 dst = os.path.join(trash, f"{int(time.time())}_{self.view_name}")
             os.replace(src, dst)
             self.say("Deleted. Kept a copy in .trash", None, 3)
+            self.snd.play("delete")
         except Exception:
             self.say("Couldn't delete that note", fs.RED, 4)
+            self.snd.play("error")
         self.open_log()
 
     # ----- UPDATE
@@ -2013,6 +2291,9 @@ class App2(fs.App):
         if e.key == pygame.K_ESCAPE and self.mode == "wifinet":
             self.open_wifi()
             return
+        if e.key == pygame.K_ESCAPE and self.mode == "btdev":
+            self.open_bt()
+            return
         if e.key == pygame.K_ESCAPE and self.mode in self.SUBS:
             self.go_back()
             return
@@ -2023,9 +2304,29 @@ class App2(fs.App):
             self.wifi_done(e)
             self.dirty = True
             return
+        if e.kind == "bt":
+            self.bt_done(e)
+            self.dirty = True
+            return
+        if e.kind == "btcode":
+            self.bt_code = e.code
+            self.snd.play("warn")
+            self.dirty = True
+            return
         if e.kind == "jasper":
             if e.what == "status":
                 self.jstatus = e.data.get("text", "")
+            elif e.what == "wake":
+                self.snd.play("wake")
+            elif e.what == "answer":
+                self.snd.play("answer" if e.data.get("ok", True) else "nothing")
+                mins = (e.data.get("data") or {}).get("minutes")
+                if e.data.get("action") == "start_timer" and e.data.get("ok", True) and mins:
+                    # "Hey Jasper, start timer 25 minutes": the Spin timer runs it, so it flashes and chimes
+                    self.spin = {"text": f"JASPER timer: {mins} min", "file": None, "t0": time.time(),
+                                 "secs": int(mins) * 60, "rung": 0}
+            elif e.what == "nothing":
+                self.snd.play("nothing")
             if self.jscreen:
                 self.jscreen.event(e.what, e.data)
             self.dirty = True
@@ -2033,6 +2334,8 @@ class App2(fs.App):
         if e.kind == "update":
             self.updating = False
             self.say(e.msg, fs.WARN if not e.restart else None, 3)
+            if not e.restart:             # a restart plays the start chime instead
+                self.snd.play("answer" if e.msg.startswith("Already") else "error")
             if e.restart:
                 if self.jlisten:
                     self.jlisten.pause(True)
@@ -2041,11 +2344,26 @@ class App2(fs.App):
                 pygame.quit()
                 os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
             return
+        if e.kind == "voice" and e.error:
+            self.snd.play("error")
         super().handle_user(e)
+
+    # ----- sounds for the v1 app's actions
+    def save_note(self):
+        ok = self.has_content()
+        super().save_note()
+        self.snd.play("saved" if ok else "warn")
+
+    def ask_confirm(self, key, msg):
+        sure = super().ask_confirm(key, msg)
+        if not sure:
+            self.snd.play("warn")
+        return sure
 
 
 def main():
     fs.App = App2
+    pygame.mixer.pre_init(22050, -16, 1, 512)    # small, quick sounds; set before pygame.init() opens the mixer
     fs.main()
 
 
