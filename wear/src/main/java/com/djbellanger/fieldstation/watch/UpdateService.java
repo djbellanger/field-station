@@ -71,6 +71,12 @@ public class UpdateService extends WearableListenerService {
         PackageInfo p = getPackageManager().getPackageArchiveInfo(ready.getPath(), 0);
         String v = p == null ? "" : p.versionName + " (build " + p.getLongVersionCode() + ")";
         getSharedPreferences("update", MODE_PRIVATE).edit().putString("ready", v).apply();
+        if (!Store.pending(this).isEmpty()) {
+            // a note is still syncing: an install restarts the app, so wait (Sync.installIfWaiting runs it after)
+            getSharedPreferences("update", MODE_PRIVATE).edit().putBoolean("deferred", true).apply();
+            WatchInfo.update(this, "ready", "Update " + v + " is on the watch. It installs once the watch's notes have synced.");
+            return;
+        }
         WatchInfo.update(this, "ready", "Update " + v + " is on the watch.");
         if (getPackageManager().canRequestPackageInstalls()) {
             Installer.commit(this, ready);   // auto-update: installs now, or asks for one tap (InstallReceiver)
@@ -104,7 +110,7 @@ public class UpdateService extends WearableListenerService {
     static void notifyReady(Context c, String v) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_HIGH));
-        Intent open = new Intent(c, SpikeActivity.class).putExtra("install", true)
+        Intent open = new Intent(c, WatchActivity.class).putExtra("install", true).putExtra("page", 2)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, "updates")
