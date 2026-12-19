@@ -497,10 +497,12 @@ class App2(fs.App):
                 self.jasper = self.jasper_mod.Engine(notes_dir=fs.NOTES)
             except Exception:
                 self.jasper = None
-        self.jlisten = self.jscreen = None
+        self.jlisten = self.jscreen = self.jhub = None
         self.jstatus = ""
         self.jpaused_for_voice = False
-        if self.jasper and self.state.get("hey_jasper", True):
+        if self.jasper:
+            self.jasper_hub_start()
+        if self.jasper and not self.jhub and self.state.get("hey_jasper", True):
             self.jasper_listen(True)
         _get = pygame.event.get
 
@@ -873,14 +875,37 @@ class App2(fs.App):
     def jasper_label(self):
         if self.jasper:
             v = "v" + getattr(self.jasper_mod, "__version__", "?")
+            if self.jhub:
+                if not self.state.get("hey_jasper", True):
+                    return v + " hub, Hey Jasper off"
+                return v + " hub, " + (self.jstatus or "starting").replace("“", '"').replace("”", '"')
             if self.jlisten:
                 return v + ", " + (self.jstatus or "starting").replace("“", '"').replace("”", '"')
             return v + " loaded" + (", Hey Jasper off" if not self.state.get("hey_jasper", True) else "")
         return "installed, didn't load" if os.path.isdir(JASPER_DIR) else "not installed"
 
+    # ----- JASPER hub (JASPER 0.11+): Field Station owns the notes, the hub owns the mic and the speaker
+    def jasper_hub_start(self):
+        """Connect to the JASPER hub as an app, starting the hub if it isn't running. Older JASPER: no-op."""
+        try:
+            import jasper_hub
+            if not jasper_hub.supported(JASPER_DIR):
+                return
+            from jasper.screen import Overlay
+            self.jhub = jasper_hub.HubLink(fs.NOTES, fs.post, JASPER_DIR, fs.VERSION)
+            self.jhub.holds = set() if self.state.get("hey_jasper", True) else {"off"}
+            self.jscreen = Overlay((fs.W, fs.H))
+            self.jhub.start()
+        except Exception as ex:
+            self.jhub = None
+            self.jstatus = f"JASPER hub failed: {ex.__class__.__name__}"
+
     # ----- Hey Jasper: always listening while Field Station runs, answers shown on screen (#37)
     def jasper_listen(self, on):
         """Start, pause or resume the listener. Needs JASPER 0.5 or newer; older ones just don't listen."""
+        if self.jhub:
+            self.jhub.hold("off", not on)
+            return
         try:
             if on and not self.jlisten:
                 from jasper.listener import Listener
@@ -910,12 +935,17 @@ class App2(fs.App):
             self.dirty = True
         if self.jpaused_for_voice and not self.voice.recording:
             self.jpaused_for_voice = False
-            if self.jlisten and self.state.get("hey_jasper", True):
+            if self.jhub:
+                self.jhub.hold("voice-note", False)
+            elif self.jlisten and self.state.get("hey_jasper", True):
                 self.jlisten.pause(False)
 
     def toggle_voice(self):
         # VOICE NOTE needs the mic: JASPER lets go of it while recording
-        if not self.voice.recording and self.jlisten and not self.jpaused_for_voice:
+        if not self.voice.recording and self.jhub and not self.jpaused_for_voice:
+            self.jhub.hold("voice-note", True, wait=True)   # the hub lets go of the mic before recording opens it
+            self.jpaused_for_voice = True
+        elif not self.voice.recording and self.jlisten and not self.jpaused_for_voice:
             self.jlisten.pause(True)
             self.jpaused_for_voice = True
         super().toggle_voice()
@@ -2314,6 +2344,9 @@ class App2(fs.App):
             self.dirty = True
             return
         if e.kind == "jasper":
+            if e.what == "changed":       # the hub had Field Station save or close a note
+                self.dirty = True
+                return
             if e.what == "status":
                 self.jstatus = e.data.get("text", "")
             elif e.what == "wake":
