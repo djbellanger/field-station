@@ -43,10 +43,14 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 ## Pi: unreleased (v2.2.0)
 
 ### Added
-- SETTINGS screen (from SYSTEM or THEME). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
+- **Sound** on every Pi, speaker or not: a chime when the app starts, a soft click on taps and keys, and sounds for a saved note, a check-off, UNDO, delete, a "tap again" confirm, errors and update results. The Spin timer chimes twice while the screen flashes. With JASPER: a rising tone when he hears "Hey Jasper", a blip with his answer, and JASPER ignores the mic while a chime plays. Nothing checks for a speaker first: with nothing plugged into the headphone jack, HDMI or USB, the sounds play to no one and nothing breaks
+- **BLUETOOTH** in SYSTEM: turn Bluetooth on or off, SCAN for devices in pairing mode, and tap one to pair. A keyboard that asks for a code shows it big on the screen to type on the keyboard. Paired devices reconnect on their own. Tap a paired device to CONNECT or DISCONNECT, FORGET it (asks twice), or **USE FOR SOUND** to send the app's sounds and JASPER's voice to a speaker or headphones (Raspberry Pi OS desktop). The list marks the device sound plays on. SYSTEM's tile and DEVICE INFO show what's connected
+- "Hey Jasper, start timer 25 minutes" starts a real timer on the Pi (it used to say "Timer set" and do nothing). It runs as the Spin timer, so SPIN shows it counting down and it flashes and chimes when it ends
+- SETTINGS > SOUND: OFF, LOW, MEDIUM (default) or HIGH, plus TAPS ON/OFF for the click. Tapping a level plays a chime at that level. DEVICE INFO shows the sound setting and the Pi's sound output. `python3 ~/field-station/pi/sound.py` plays every sound, for testing
+- SETTINGS screen (in SYSTEM). Text size SMALL / MEDIUM / LARGE changes text on every screen; button labels shrink to fit so nothing spills out (#4)
 - Spin timer length: 5, 10, 15 or 25 minutes, set in SETTINGS (#4)
 - When a Spin timer ends, the screen edge flashes for 10 seconds, on whatever screen you're on (#4)
-- HOME LAYOUT screen (from SETTINGS or THEME): show or hide each home tile, move tiles up or down, and give any tile its own color or the theme color. SYSTEM can't be hidden. RESET LAYOUT puts it back (#3)
+- HOME LAYOUT screen (in SYSTEM): show or hide each home tile, move tiles up or down, and give any tile its own color or the theme color. SYSTEM can't be hidden. RESET LAYOUT puts it back (#3)
 - The home grid resizes to the tiles you show: one row for 5 or fewer, two rows for more, no empty spots (#3)
 - JASPER add-on: SETTINGS > GET JASPER downloads the JASPER engine into `~/jasper` and restarts (two taps, no typing). When it's there, the home status line and SYSTEM show its version. Without it, the app works exactly as before (#37)
 - UPDATE also updates JASPER when it's installed (#37)
@@ -61,7 +65,9 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - **WI-FI** screen (SYSTEM > WI-FI): nearby networks with signal bars, the one you're on, saved ones (even out of range) and open ones. Tap a new network to type its password (SHOW to check it) and join; tap a saved one to CONNECT, set a NEW PASSWORD, or FORGET it (asks twice). HIDDEN joins a network that doesn't broadcast its name. SCAN looks again, WI-FI ON/OFF turns the radio off to save battery (asks twice, since sync stops). A wrong password doesn't leave a broken saved network behind. Uses NetworkManager (`nmcli`), standard on Raspberry Pi OS Bookworm
 
 ### Changed
-- **Simpler menus.** SYSTEM is now one hub with six big tiles: WI-FI, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO (the old SYSTEM list) and UPDATE. Each tile shows its current value (your network, your theme, text size and timer...). EXIT APP, REBOOT and POWER OFF sit along the bottom. The screens under SYSTEM no longer link to each other: each has one way back, bottom left, labeled with where it goes (`< SYSTEM`, or `< HOME` for THEME opened from the home screen), and the title shows where you are (`SYSTEM > THEME`). ESC goes back one level
+- Wi-Fi joins, switches and forgets chime when they finish, or sound the error tone when they fail
+- **Simpler menus.** SYSTEM is now one hub with eight big tiles in a 4 by 2 grid: WI-FI, BLUETOOTH, STATUS, THEME, SETTINGS, HOME LAYOUT, DEVICE INFO (the old SYSTEM list) and UPDATE. Each tile shows its current value (your network, what's connected, how many checks are up, your theme, the sound level...). EXIT APP, REBOOT and POWER OFF sit along the bottom. The screens under SYSTEM no longer link to each other: each has one way back to SYSTEM, bottom left, and the title shows where you are (`SYSTEM > THEME`). ESC goes back one level
+- STATUS moved from the home screen into SYSTEM, and the UPDATE and THEME buttons are gone from the bottom of the home screen, so the home status line has the full width. A saved home layout that had STATUS just drops it
 - The button you tap lights up for a moment, so you can see the tap landed
 - SYSTEM reads device info in the background, so opening it never waits on the mic or network checks
 - HOME LAYOUT moved from SETTINGS to the SYSTEM hub
