@@ -48,7 +48,7 @@ WIFI = {"error": None, "radio": True, "ip": "192.168.43.57", "nets": [
     {"ssid": "Cabin", "signal": None, "security": "", "saved": "Cabin", "active": False},
     {"ssid": "Neighbor", "signal": 12, "security": "WPA2", "saved": None, "active": False}]}
 
-BT = {"error": None, "power": True, "name": "fieldstation", "output": "JBL Go 2", "devs": [
+BT = {"error": None, "power": True, "name": "fieldstation", "output": "JBL Go 2", "pipewire": True, "devs": [
     {"mac": "00:42:79:AA:BB:CC", "name": "JBL Go 2", "kind": "SPEAKER", "paired": True, "connected": True,
      "trusted": True, "audio": True},
     {"mac": "DC:2C:26:11:22:33", "name": "Logitech K380 Multi-Device Keyboard", "kind": "KEYBOARD", "paired": True,
@@ -181,6 +181,8 @@ def main():
         ("bt_speaker", lambda: blue(dev=0)),
         ("bt_keyboard", lambda: blue(dev=1)),
         ("bt_code", lambda: blue(code="482913")),
+        ("bt_no_pipewire", lambda: blue(dict(BT, pipewire=False, output=""))),
+        ("bt_speaker_no_pipewire", lambda: blue(dict(BT, pipewire=False, output=""), dev=0)),
         ("bt_off", lambda: blue(dict(BT, power=False, devs=[]))),
         ("bt_empty", lambda: blue(dict(BT, devs=[]))),
         ("bt_none", lambda: blue({"error": "noctl", "power": False, "devs": [], "name": ""})),

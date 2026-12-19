@@ -1617,6 +1617,8 @@ class App2(fs.App):
             self.text("then press Enter", (box.centerx, box.y + 160), 22, fs.MID, center=True)
         if busy:
             line, col = busy, fs.WARN
+        elif conn and not b.get("pipewire", True) and any(d["audio"] for d in conn):
+            line, col = "Sound stays on the Pi until you tap the speaker, then GET BT SOUND.", fs.WARN
         elif conn:
             line, col = "Connected: " + ", ".join(d["name"] for d in conn), fs.MID
         elif b and on and devs:
@@ -1698,12 +1700,30 @@ class App2(fs.App):
             self.button((12 + (bw + 8), y, bw, 58), "CONNECT",
                         lambda: self.bt_act(f"Connecting to {d['name']}...", lambda: bt.connect(d["mac"], d["name"])),
                         fs.WARN, size=20)
-        can_sound = d["audio"] and d["connected"] and not here
-        self.button((12 + 2 * (bw + 8), y, bw, 58), "SOUND\nHERE" if here else "USE FOR\nSOUND",
-                    (lambda: self.bt_act("Switching sound...", lambda: bt.use_for_sound(d["name"]), "saved"))
-                    if can_sound else (lambda: None), None if can_sound else fs.DIM, active=here, size=18)
+        pw = (getattr(self, "bt", None) or {}).get("pipewire", True)
+        if d["audio"] and not pw:        # Bluetooth sound needs PipeWire: one tap gets it
+            armed_pw = self.confirm and self.confirm[0] == "btsound" and time.time() < self.confirm[1]
+            self.button((12 + 2 * (bw + 8), y, bw, 58), "SURE?" if armed_pw else "GET BT\nSOUND",
+                        self.bt_get_sound, fs.WARN, active=armed_pw, size=18)
+        else:
+            can_sound = d["audio"] and d["connected"] and not here
+            self.button((12 + 2 * (bw + 8), y, bw, 58), "SOUND\nHERE" if here else "USE FOR\nSOUND",
+                        (lambda: self.bt_act("Switching sound...", lambda: bt.use_for_sound(d["name"]), "saved"))
+                        if can_sound else (lambda: None), None if can_sound else fs.DIM, active=here, size=18)
         self.button((12 + 3 * (bw + 8), y, bw, 58), "SURE?" if armed else "FORGET", self.bt_forget, fs.RED,
                     active=armed, size=20)
+
+    def bt_get_sound(self):
+        """One tap (and a second to be sure): install PipeWire so sound can play on Bluetooth, then restart."""
+        if not self.ask_confirm("btsound", "Tap again: installs PipeWire, a few minutes"):
+            return
+
+        def go():
+            ok, msg = bt.setup_pipewire(os.path.join(fs.NOTES, "settings", "bt-sound-log.txt"))
+            if ok:      # restart so pygame's sound reconnects through PipeWire
+                fs.post("update", msg=msg + " Restarting...", restart=True)
+            return ok, "" if ok else msg
+        self.bt_act("Getting Bluetooth sound. A few minutes, keep the Pi on...", go)
 
     def bt_act(self, busy, fn, chime=None):
         self.mode = "bt"

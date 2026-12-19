@@ -3,9 +3,11 @@ Uses bluetoothctl (BlueZ), which comes with Raspberry Pi OS. Every call is slow 
 main thread. Nothing here raises: failures come back as (False, message).
 
 Sound to a Bluetooth speaker: once it's connected, use_for_sound() makes it the Pi's sound output (PipeWire's
-wpctl, on Raspberry Pi OS Bookworm with the desktop), so Field Station's sounds and JASPER's voice play there.
+wpctl), so Field Station's sounds and JASPER's voice play there. PipeWire comes with Raspberry Pi OS Bookworm's
+desktop; on a Pi without it, setup_pipewire() installs it (one tap: GET BT SOUND).
 """
 import datetime
+import getpass
 import os
 import queue
 import re
@@ -112,7 +114,7 @@ def state(scan=False):
         devs.append(d)
     devs.sort(key=lambda d: (not d["connected"], not d["paired"], d["kind"] == "OTHER", d["name"].lower()))
     return {"error": None, "power": power, "devs": devs, "name": alias.group(1).strip() if alias else "",
-            "output": sound_output()}
+            "output": sound_output(), "pipewire": have_pipewire()}
 
 
 def summary():
@@ -274,6 +276,58 @@ def pair(mac, name, on_code=None, timeout=45):
             p.kill()
 
 
+# PipeWire, its Bluetooth audio, and the bridges that send pygame (PulseAudio) and aplay (ALSA) sound through it
+PIPEWIRE = ["pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber", "libspa-0.2-bluetooth"]
+
+
+def have_pipewire():
+    return bool(shutil.which("wpctl"))
+
+
+def setup_pipewire(log_path=None):
+    """Install PipeWire and make it the Pi's sound system, so Bluetooth speakers can play. Takes a few minutes and
+    needs the internet and sudo without a password (the default Pi user has both). Writes every step to log_path.
+    Returns (ok, message). Field Station restarts afterwards so its sound connects to PipeWire."""
+    log = []
+
+    def step(cmd, timeout=60):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            log.append(f"$ {' '.join(cmd)}\n{r.stdout}{r.stderr}(exit {r.returncode})\n")
+            return r.returncode == 0, r.stdout + r.stderr
+        except Exception as e:
+            log.append(f"$ {' '.join(cmd)}\n{e}\n")
+            return False, str(e)
+
+    def done(ok, msg):
+        if log_path:
+            try:
+                with open(log_path, "w") as f:
+                    f.write(time.strftime("%Y-%m-%d %H:%M") + "\n\n" + "\n".join(log))
+            except OSError:
+                pass
+        return ok, msg
+
+    apt = ["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
+    ok, out = step(apt + ["install", "-y", "--no-install-recommends"] + PIPEWIRE, timeout=900)
+    if not ok and "password" in out.lower():
+        return done(False, "Not allowed: needs sudo. See the README.")
+    if not ok:                     # an old package list: refresh it once, then try again
+        step(apt + ["update"], timeout=600)
+        ok, out = step(apt + ["install", "-y", "--no-install-recommends"] + PIPEWIRE, timeout=900)
+    if not ok:
+        offline = "could not resolve" in out.lower() or "temporary failure" in out.lower()
+        return done(False, "No internet. Check Wi-Fi." if offline else "Couldn't install PipeWire. See bt-sound-log.")
+    # PulseAudio (older Pi OS) steps aside; PipeWire starts now and at every boot, even with nobody logged in
+    step(["systemctl", "--user", "disable", "--now", "pulseaudio.service", "pulseaudio.socket"])
+    ok, _ = step(["systemctl", "--user", "enable", "--now", "pipewire", "pipewire-pulse", "wireplumber"])
+    step(["sudo", "-n", "loginctl", "enable-linger", getpass.getuser()])
+    step(["sudo", "-n", "systemctl", "restart", "bluetooth"])      # so PipeWire sees connected speakers
+    if not ok or not have_pipewire():
+        return done(False, "PipeWire installed but didn't start. Reboot, then try.")
+    return done(True, "Bluetooth sound is ready.")
+
+
 def sinks():
     """PipeWire's sound outputs: [(id, name, default)]. Empty without wpctl."""
     if not shutil.which("wpctl"):
@@ -300,8 +354,8 @@ def sinks():
 def use_for_sound(name):
     """Make the Bluetooth device called name the Pi's sound output. (ok, message)."""
     found = [(i, n, d) for i, n, d in sinks() if name.lower() in n.lower() or n.lower() in name.lower()]
-    if not shutil.which("wpctl"):
-        return False, "Needs PipeWire (Raspberry Pi OS desktop)."
+    if not have_pipewire():
+        return False, "Needs PipeWire: tap GET BT SOUND."
     if not found:
         return False, f"{name} isn't a sound output yet. Wait, then try."
     try:
