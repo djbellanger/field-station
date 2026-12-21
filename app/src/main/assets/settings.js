@@ -65,7 +65,7 @@
     </div>
     <p class="hint" id="setstatus"></p>`;
   const setup = $("#v-setup");
-  const app = document.getElementById("appcard");
+  const app = document.getElementById("watchcard") || document.getElementById("appcard");   // below App and Watch
   setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);
 
   function load(file, msg) {

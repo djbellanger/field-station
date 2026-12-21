@@ -24,7 +24,7 @@
     <div id="statlist" style="margin-top:8px"></div>
     <button id="b-statnow" style="width:100%;margin-top:10px">Check now</button>
     <p class="hint">Hosts come from <b>status.txt</b> (Settings card below).</p>`;
-  const setup = $("#v-setup"), app = document.getElementById("appcard");
+  const setup = $("#v-setup"), app = document.getElementById("watchcard") || document.getElementById("appcard");   // below App and Watch
   setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);
 
   function render() {

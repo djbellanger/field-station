@@ -15,6 +15,8 @@ All notable changes to both Field Station apps. Pi releases are tagged `pi-vX.Y.
 - Calendar widget: busy days no longer cut off the "+2 more" line (#38)
 - **New theme** on the Style tab, same as the Pi: the first card makes your own theme. Name it and tap Save; it starts black and white. Tap a color to change it. Rename theme and Delete theme (asks twice) show under Colors while your theme is picked. Themes made on either device show on both, with your colors, and on the widgets (#31)
 - Theme cards show the colors you changed (#31)
+### Changed
+- Setup tab: the Watch card sits right under the App card, so both updaters are together
 
 ## Android v1.1.0 (2026-12-13)
 

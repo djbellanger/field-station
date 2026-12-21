@@ -22,7 +22,7 @@
     <p class="hint">Auto-update: the phone sends new watch builds by itself when the watch is near. The watch installs them, or asks for one tap.</p>`;
   const setup = $("#v-setup");
   const app = $("#appcard");
-  setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);
+  setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);   // right under App (Status and Settings go below)
 
   function render(msg) {
     $("#watchver").textContent = st && st.seen ? "v" + st.current : "";
