@@ -474,6 +474,19 @@ public class MainActivity extends Activity {
             new Thread(() -> js("window.onWatchInfo && onWatchInfo(" + WatchUpdate.check(MainActivity.this, includeTest) + ")")).start();
         }
 
+        /** Sends the JASPER watch app to the watch for its first install: onWatchProgress, then onWatchSent(). */
+        @JavascriptInterface public void watchJasper() {
+            new Thread(() -> {
+                try {
+                    WatchUpdate.sendJasper(MainActivity.this, (phase, p) ->
+                            js("window.onWatchProgress && onWatchProgress(" + JSONObject.quote(phase) + "," + p + ")"));
+                    js("window.onWatchSent && onWatchSent()");
+                } catch (Exception e) {
+                    js("window.onWatchError && onWatchError(" + JSONObject.quote(Updater.friendly(e)) + ")");
+                }
+            }).start();
+        }
+
         /** Downloads the watch APK and streams it to the watch: onWatchProgress(phase, percent), then onWatchSent(). */
         @JavascriptInterface public void watchSend(String url) {
             new Thread(() -> {

@@ -173,7 +173,8 @@ class Updater {
     }
 
     static File download(String url, File f, Progress progress) throws Exception {
-        if (!url.startsWith("https://github.com/djbellanger/field-station/releases/download/"))
+        if (!url.startsWith("https://github.com/djbellanger/field-station/releases/download/")
+                && !url.startsWith("https://github.com/djbellanger/JASPER/releases/download/watch-v"))   // JASPER's watch app
             throw new Exception("Not a Field Station download");
         File part = new File(f.getPath() + ".part");
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();

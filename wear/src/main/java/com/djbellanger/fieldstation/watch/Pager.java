@@ -2,6 +2,9 @@ package com.djbellanger.fieldstation.watch;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -12,6 +15,7 @@ import android.widget.LinearLayout;
  * Full-screen pages you swipe between, left and right (#38, Part B: one screen per item).
  * Snaps to the nearest page, or the next one on a quick flick. Swiping right on the first page closes the app,
  * the way Wear OS apps normally close (the system swipe is off so it doesn't fight the pages).
+ * The rotating bezel turns pages too: each click is one whole page, with a tick you feel.
  */
 class Pager extends HorizontalScrollView {
     interface Listener {
@@ -24,6 +28,8 @@ class Pager extends HorizontalScrollView {
     private VelocityTracker vt;
     private int page;
     private Listener listener;
+    private long lastClick;
+    private static final long CLICK_GAP_MS = 90;     // one bezel click can arrive as a burst of small turns
 
     Pager(Context c) {
         super(c);
@@ -49,6 +55,20 @@ class Pager extends HorizontalScrollView {
         if (smooth) smoothScrollTo(p * pageWidth, 0);
         else post(() -> scrollTo(page * pageWidth, 0));
         if (listener != null) listener.onPage(p);
+    }
+
+    /** A bezel (or crown) turn: one click is one full page. Clockwise goes forward. True if it was a turn. */
+    boolean rotary(MotionEvent ev) {
+        if (ev.getAction() != MotionEvent.ACTION_SCROLL || !ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) return false;
+        float turn = -ev.getAxisValue(MotionEvent.AXIS_SCROLL);
+        long now = SystemClock.uptimeMillis();
+        if (turn == 0 || now - lastClick < CLICK_GAP_MS) return true;
+        lastClick = now;
+        int target = page + (turn > 0 ? 1 : -1);
+        if (target < 0 || target >= row.getChildCount()) return true;   // the ends: nothing to turn to
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        go(target, true);
+        return true;
     }
 
     @SuppressLint("ClickableViewAccessibility")

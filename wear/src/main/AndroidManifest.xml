@@ -70,6 +70,11 @@
                 <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/apk/" />
             </intent-filter>
+            <!-- The JASPER watch app's first install, sent from Field Station's phone app -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/jasper/" />
+            </intent-filter>
         </service>
 
         <receiver

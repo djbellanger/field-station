@@ -19,7 +19,9 @@
     <button id="b-watch" class="save" style="width:100%">Check for watch update</button>
     <p class="hint" id="watchnotes" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
     <div class="toggle" style="margin:12px 0 0"><button id="b-watchauto" style="flex:1"></button></div>
-    <p class="hint">Auto-update: the phone sends new watch builds by itself when the watch is near. The watch installs them, or asks for one tap.</p>`;
+    <p class="hint">Auto-update: the phone sends new watch builds by itself when the watch is near. The watch installs them, or asks for one tap.</p>
+    ${FS.watchJasper ? `<button id="b-jasper" style="width:100%;margin-top:12px">Install JASPER on the watch</button>
+    <p class="hint">Puts the JASPER watch app on the watch, no computer needed: tap Install on the watch when it asks. After that, the JASPER phone app keeps it updated (menu, Update watch).</p>` : ""}`;
   const setup = $("#v-setup");
   const app = $("#appcard");
   setup.insertBefore(card, app ? app.nextSibling : setup.firstChild);   // right under App (Status and Settings go below)
@@ -31,6 +33,7 @@
       : st.connected ? `Connected: ${st.watch}${st.nearby ? " (Bluetooth)" : " (through the cloud)"}` : "Watch not connected right now.";
     const b = $("#b-watch");
     b.disabled = busy;
+    if ($("#b-jasper")) $("#b-jasper").disabled = busy;
     b.textContent = upd && upd.available ? "Send " + upd.version + " to watch" : "Check for watch update";
     if (msg !== undefined) $("#watchstatus").textContent = msg;
     $("#watchnotes").textContent = upd && upd.available && upd.notes ? upd.notes : "";
@@ -72,15 +75,21 @@
     bar(phase === "download" ? p / 2 : 50 + p / 2);
     render(phase === "download" ? `Downloading... ${p}%` : `Sending to the watch... ${p}%`);
   };
+  let jasper = false;
   window.onWatchSent = () => {
     busy = false; bar(null); upd = null;
-    render("Sent. On the watch, tap the update notification, then Install.");
+    render(jasper ? "Sent. On the watch, tap Install to add JASPER." : "Sent. On the watch, tap the update notification, then Install.");
+    jasper = false;
     follow();
   };
-  window.onWatchError = m => { busy = false; bar(null); render(m) };
+  window.onWatchError = m => { busy = false; jasper = false; bar(null); render(m) };
 
   card.addEventListener("click", e => {
     if (e.target.id === "b-watchauto") { FS.setWatchAuto(!FS.watchAuto(), testBuilds()); render(); return }
+    if (e.target.id === "b-jasper" && !busy) {
+      busy = jasper = true; sentAt = Date.now(); before = st && st.seen ? st.code : 0;
+      render("Getting JASPER for the watch..."); FS.watchJasper(); return;
+    }
     if (e.target.id !== "b-watch" || busy) return;
     busy = true;
     if (upd && upd.available) {

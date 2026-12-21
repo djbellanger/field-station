@@ -18,6 +18,7 @@ import android.speech.RecognizerIntent;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -104,6 +105,13 @@ public class WatchActivity extends Activity {
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2);
         if (getIntent().getBooleanExtra("install", false)) waitingOnSettings = Installer.start(this);
+    }
+
+    /** The bezel turns pages (one click, one page), unless something is open over them. */
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (confirm == null && pager.rotary(ev)) return true;
+        return super.dispatchGenericMotionEvent(ev);
     }
 
     @Override

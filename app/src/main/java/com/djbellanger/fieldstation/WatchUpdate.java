@@ -94,14 +94,17 @@ class WatchUpdate {
     static void send(Context c, String url, Progress progress) throws Exception {
         File apk = Updater.download(url, Updater.cacheFile(c, "FieldStation-watch.apk"),
                 p -> progress.update("download", p));
-        String sha = sha256(apk);
+        stream(c, apk, "/apk/" + sha256(apk), progress);
+    }
 
+    /** Streams a file to the watch over a Data Layer channel at path. Blocks. */
+    private static void stream(Context c, File apk, String path, Progress progress) throws Exception {
         Node n = watch(c);
         if (n == null) throw new Exception("No watch connected. Keep it near the phone and try again.");
         ChannelClient cc = Wearable.getChannelClient(c);
         ChannelClient.Channel ch;
         try {
-            ch = Tasks.await(cc.openChannel(n.getId(), "/apk/" + sha), 30, TimeUnit.SECONDS);
+            ch = Tasks.await(cc.openChannel(n.getId(), path), 30, TimeUnit.SECONDS);
         } catch (Exception e) {
             throw new Exception("Couldn't open a connection to the watch. Keep it near the phone and try again.");
         }
@@ -123,6 +126,28 @@ class WatchUpdate {
             throw new Exception("Sending to the watch was cut off. Keep it near the phone and try again.");
         }
         // the watch closes the channel once it has the whole file
+    }
+
+    static final String JASPER_RELEASES = "https://api.github.com/repos/djbellanger/JASPER/releases?per_page=60";
+
+    /** Puts the JASPER watch app on the watch, with no computer: finds JASPER's newest watch build (watch-v*,
+     *  test builds too), downloads it and streams it to Field Station's watch app at /jasper/<sha256>, which
+     *  checks it is JASPER's, signed by JASPER, and installs it (a first install asks for a tap on the watch).
+     *  After that, the JASPER phone app keeps it updated. Blocks; throws with a message for the page. */
+    static void sendJasper(Context c, Progress progress) throws Exception {
+        JSONArray rels = new JSONArray(Updater.get(JASPER_RELEASES));
+        String url = null;
+        long bestTime = 0;
+        for (int i = 0; i < rels.length(); i++) {
+            JSONObject r = rels.getJSONObject(i);
+            if (r.optBoolean("draft") || !TAG.matcher(r.optString("tag_name")).matches()) continue;
+            String u = Updater.apkUrl(r);
+            long t = Updater.parseTime(r.optString("published_at"));
+            if (u != null && (url == null || t > bestTime)) { url = u; bestTime = t; }
+        }
+        if (url == null) throw new Exception("There's no JASPER watch app on GitHub yet.");
+        File apk = Updater.download(url, Updater.cacheFile(c, "JASPER-watch.apk"), p -> progress.update("download", p));
+        stream(c, apk, "/jasper/" + sha256(apk), progress);
     }
 
     /** The paired watch: one that is nearby (Bluetooth) if there is one, else any connected node. Blocks. */

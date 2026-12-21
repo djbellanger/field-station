@@ -40,6 +40,14 @@ public class UpdateService extends WearableListenerService {
 
     @Override
     public void onChannelOpened(ChannelClient.Channel ch) {
+        if (ch.getPath().startsWith("/jasper/")) {           // JASPER's watch app, sent for its first install
+            File f = JasperInstall.file(this);
+            f.delete();
+            WatchInfo.update(this, "receiving", "The watch is receiving JASPER...");
+            Wearable.getChannelClient(this).receiveFile(ch, Uri.fromFile(f), false)
+                    .addOnFailureListener(e -> WatchInfo.update(this, "error", "The watch couldn't save JASPER."));
+            return;
+        }
         if (!ch.getPath().startsWith("/apk/")) return;
         File f = incoming(this);
         f.delete();
@@ -50,6 +58,22 @@ public class UpdateService extends WearableListenerService {
 
     @Override
     public void onInputClosed(ChannelClient.Channel ch, int reason, int appError) {
+        if (ch.getPath().startsWith("/jasper/")) {
+            Wearable.getChannelClient(this).close(ch);
+            File f = JasperInstall.file(this);
+            String problem = reason != ChannelClient.ChannelCallback.CLOSE_REASON_NORMAL
+                    ? "Sending JASPER was cut off. Keep the watch near the phone and try again."
+                    : JasperInstall.check(this, f, ch.getPath().substring("/jasper/".length()));
+            if (problem != null) {
+                f.delete();
+                WatchInfo.update(this, "error", problem);
+            } else if (!getPackageManager().canRequestPackageInstalls()) {
+                WatchInfo.update(this, "error", "Allow installs from Field Station on the watch first: open Field Station there and install an update once.");
+            } else {
+                JasperInstall.commit(this, f);
+            }
+            return;
+        }
         if (!ch.getPath().startsWith("/apk/")) return;
         Wearable.getChannelClient(this).close(ch);
         if (reason != ChannelClient.ChannelCallback.CLOSE_REASON_NORMAL) {
