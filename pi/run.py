@@ -119,6 +119,18 @@ def test_versions():
     return {"error": None, "current": git_branch(), "list": found[:8]}
 
 
+def test_merged():
+    """True when the test version running here is all in the normal version (merged), so it can go back."""
+    try:
+        subprocess.run(["git", "-C", REPO, "fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+                       capture_output=True, timeout=60)
+        r = subprocess.run(["git", "-C", REPO, "rev-list", "--count", "origin/main..HEAD"], capture_output=True,
+                           text=True, timeout=30)
+        return r.returncode == 0 and r.stdout.strip() == "0"
+    except Exception:
+        return False
+
+
 def switch_version(branch):
     """Run another version of the app: a test version's branch, or "main". (ok, message)."""
     # a test version may have started JASPER as its own service; the next version starts it again if it wants it
@@ -2562,9 +2574,10 @@ class App2(fs.App):
                         f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}\n\n{log}")
                 except OSError:
                     pass
-                if not ok and ("no such ref was fetched" in log or "couldn't find remote ref" in log) \
-                        and git_branch() != "main":
-                    # the test version was finished (merged) and removed from GitHub: back to the normal version
+                if git_branch() != "main" and (
+                        not ok and ("no such ref was fetched" in log or "couldn't find remote ref" in log)
+                        or ok and test_merged()):
+                    # the test version is finished (merged into the normal version, or removed): go back to normal
                     ok2, msg = switch_version("main")
                     fs.post("update", msg=("Test version finished. " + msg) if ok2 else msg, restart=ok2)
                     return
@@ -2636,7 +2649,8 @@ class App2(fs.App):
                 self.snd.play("wake")
             elif e.what == "answer":
                 speaker = getattr(self.jlisten, "speaker", None)
-                if not getattr(speaker, "speak", False):    # when JASPER speaks the answer, his voice is the cue
+                spoken = e.data.get("spoken", False) if self.jhub else getattr(speaker, "speak", False)
+                if not spoken:                              # when JASPER speaks the answer, his voice is the cue
                     self.snd.play("answer" if e.data.get("ok", True) else "nothing")
                 mins = (e.data.get("data") or {}).get("minutes")
                 if e.data.get("action") == "start_timer" and e.data.get("ok", True) and mins:
